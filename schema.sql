@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS name_memo (
   exp INTEGER NOT NULL               -- 이 시각(초)이 지나면 안 씀
 );
 
--- 방문 통계 (익명). 날짜(한국 시간)마다 브라우저 하나에 한 줄. 180일 지난 날은 자동으로 지워요
+-- 방문 통계. 날짜(한국 시간)마다 브라우저 하나에 한 줄. 35일 지나면 지워요 (그 전에 날짜별 요약 stat_day를 만든 날만) — visit-stats.js
 CREATE TABLE IF NOT EXISTS stat_vis (
   d TEXT NOT NULL,                   -- 'YYYY.MM.DD'
   v TEXT NOT NULL,                   -- 사이트가 브라우저에 둔 무작위 번호의 해시 (원래 값·IP는 저장 안 함)
@@ -61,7 +61,29 @@ CREATE TABLE IF NOT EXISTS stat_vis (
   nw INTEGER NOT NULL DEFAULT 0,     -- 이 브라우저의 첫 방문이었나
   pv INTEGER NOT NULL DEFAULT 0,     -- 그날 화면을 연 횟수
   st INTEGER NOT NULL DEFAULT 0,     -- 그날 화면을 보고 있던 초 (하루 12시간까지)
+  dv INTEGER NOT NULL DEFAULT 0,     -- 기기 종류 (1 PC · 2 모바일 · 3 태블릿 · 0 모름) — 브라우저 정보에서 이것만
+  hb INTEGER NOT NULL DEFAULT 0,     -- 그날 쓴 시간대 (한국 시각 '시' 24칸 비트)
+  eb INTEGER NOT NULL DEFAULT 0,     -- 그날 쓴 화면·기능 (비트, 썼는지만)
+  rf TEXT,                           -- 그날 처음 들어온 곳 (다른 사이트 도메인 또는 'app:kakaotalk' 같은 앱 표시)
   PRIMARY KEY (d, v)
+);
+-- 방문 통계 날짜별 요약 (숫자만 — 브라우저 번호 없음). 계속 보관. j 칸 이름은 visit-stats.js summarizeDay 참고
+CREATE TABLE IF NOT EXISTS stat_day (
+  d TEXT PRIMARY KEY,                -- 'YYYY.MM.DD'
+  ver INTEGER NOT NULL,              -- 요약 판
+  j TEXT NOT NULL,                   -- 요약 (JSON)
+  at INTEGER NOT NULL                -- 만든 시각 (밀리초)
+);
+-- 사람 기준 숫자용: 로그인한 계정이 최근 35일 중 사이트를 쓴 날 (브라우저 번호와 안 묶음). 35일 안 쓰면·계정을 지우면 같이 지움
+CREATE TABLE IF NOT EXISTS stat_acct (
+  user_id INTEGER PRIMARY KEY,       -- users.id
+  seen_d INTEGER NOT NULL,           -- 마지막으로 쓴 날 (1970.01.01부터 센 날 수, 한국 날짜)
+  seen INTEGER NOT NULL              -- 쓴 날 비트 (1 = 마지막 날, 2 = 그 전날 … 35칸)
+);
+-- 방문 통계 설정값: acct_since = 계정 쓴 날 기록을 시작한 날 번호 (이 버전이 처음 돈 날의 다음 날 — 그 전 기간의 사람 기준은 모름)
+CREATE TABLE IF NOT EXISTS stat_meta (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
 );
 
 -- 공유 링크 (연말 결산). 결산 카드에 쓰는 숫자 요약만 저장 (원래 기록·가린 이름은 안 받음). 만든 날부터 30일 뒤 지움

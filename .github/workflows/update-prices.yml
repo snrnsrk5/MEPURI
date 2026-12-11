@@ -1,0 +1,50 @@
+# 물욕 시세 자동 갱신 — 핑크빈지지 시세를 받아 메푸리(Worker)로 보내요.
+# 저장소에 커밋하지 않아서 Cloudflare가 다시 배포하지 않아요. 사이트는 1~2분 안에 새 시세로 바뀌어요.
+#
+# 처음 한 번 (README 참고):
+#   · 저장소 Settings → Secrets and variables → Actions
+#       - Secrets   : PRICE_SYNC_TOKEN = Worker 비밀값 PRICE_SYNC_TOKEN과 같은 값
+#       - Variables : MEPURI_URL = 사이트 주소 (예: https://mepuri.bosslog.workers.dev)
+#
+# 하루 한 번 10:30 KST에 돌아요. 핑크빈은 보통 자정 직후(00:30 KST 무렵) 수집해서 그때면 전날 시세가 다 들어와 있어요.
+# 수집 주기가 안 된 템(3일마다 수집하는 창세의 뱃지 등)은 건너뛰어요. GitHub 예약 실행은 몇 분~수십 분 늦게 시작할 수 있어요.
+name: 물욕 시세 자동 갱신
+
+on:
+  schedule:
+    - cron: "30 1 * * *" # 10:30 KST (UTC 01:30)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "수집 주기와 상관없이 전부 다시 받기 (최근 91일 시세도 다시 보냄)"
+        type: boolean
+        default: false
+      dry_run:
+        description: "메푸리에 보내지 않고 결과만 보기"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-prices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: 핑크빈지지 → 메푸리
+        run: node scripts/fetch-pinkbean-prices.mjs ${{ inputs.force && '--force' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          SITE_URL: ${{ vars.MEPURI_URL }}
+          PRICE_SYNC_TOKEN: ${{ secrets.PRICE_SYNC_TOKEN }}

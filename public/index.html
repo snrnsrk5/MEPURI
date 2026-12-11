@@ -8,14 +8,91 @@ function PFV(v){v=String(v);if(/url\(|radial-|conic-|image-set/.test(v))return v
 (function(){try{if(window.CSS&&CSS.paintWorklet&&window.Blob&&window.URL){var u=URL.createObjectURL(new Blob(["const NAMED={transparent:[0,0,0,0],white:[255,255,255,1],black:[0,0,0,1],red:[255,0,0,1]};\nfunction topSplit(s,ws){const out=[];let d=0,cur='';for(const ch of s){if(ch==='(')d++;else if(ch===')')d--;\n if(d===0&&(ws?/\\s/.test(ch):ch===',')){if(!ws||cur.trim())out.push(cur.trim());cur='';continue}cur+=ch}\n if(cur.trim())out.push(cur.trim());return out}\nfunction num(t,scale){t=t.trim();if(t.endsWith('%'))return parseFloat(t)/100*scale;return parseFloat(t)}\nfunction col(s){if(s==null)return null;s=String(s).trim().toLowerCase();if(!s)return null;\n if(NAMED[s])return NAMED[s].slice();\n if(s[0]==='#'){let h=s.slice(1);if(h.length===3||h.length===4)h=h.split('').map(c=>c+c).join('');\n  if(!/^[0-9a-f]{6}([0-9a-f]{2})?$/.test(h))return null;\n  return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16),h.length===8?parseInt(h.slice(6,8),16)/255:1]}\n const m=s.match(/^([a-z-]+)\\(([\\s\\S]*)\\)$/);if(!m)return null;const fn=m[1],body=m[2];\n if(fn==='rgb'||fn==='rgba'){const sl=body.split('/');const p=sl[0].split(/[\\s,]+/).filter(Boolean);if(p.length<3)return null;\n  let a=sl.length>1?sl[1]:(p[3]!==undefined?p[3]:'1');\n  return [num(p[0],255),num(p[1],255),num(p[2],255),num(String(a),1)]}\n if(fn==='color'){const sl=body.split('/');const p=sl[0].trim().split(/\\s+/);if(p[0]!=='srgb'||p.length<4)return null;\n  return [num(p[1],1)*255,num(p[2],1)*255,num(p[3],1)*255,sl.length>1?num(sl[1],1):1]}\n if(fn==='color-mix'){const a=topSplit(body,false);if(a.length!==3||!/^in\\s+srgb$/.test(a[0]))return null;\n  const it=a.slice(1).map(x=>{const t=topSplit(x,true);let p=null,c=[];for(const k of t){if(/^-?[\\d.]+%$/.test(k))p=parseFloat(k);else c.push(k)}return [col(c.join(' ')),p]});\n  if(!it[0][0]||!it[1][0])return null;let p1=it[0][1],p2=it[1][1];\n  if(p1==null&&p2==null){p1=50;p2=50}else if(p1==null)p1=100-p2;else if(p2==null)p2=100-p1;\n  const sum=p1+p2;if(sum<=0)return null;const mul=sum<100?sum/100:1;p1/=sum;p2/=sum;\n  const A=it[0][0],B=it[1][0];const al=A[3]*p1+B[3]*p2;\n  const ch=i=>al?(A[i]*A[3]*p1+B[i]*B[3]*p2)/al:0;return [ch(0),ch(1),ch(2),al*mul]}\n return null}\nconst css=c=>`rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${+c[3].toFixed(4)})`;\nconst yiq=c=>(c[0]*299+c[1]*587+c[2]*114)/1000;\nconst sat=c=>{const mx=Math.max(c[0],c[1],c[2]),mn=Math.min(c[0],c[1],c[2]);return mx?(mx-mn)/mx:0};\nconst same=(a,b)=>a&&b&&Math.abs(a[0]-b[0])<1.5&&Math.abs(a[1]-b[1])<1.5&&Math.abs(a[2]-b[2])<1.5;\nconst on=p=>String(p.get('--pf-on')).trim()==='1',off=p=>String(p.get('--pf-off')).trim()==='1';\nconst lin=v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)};\nconst Yl=c=>0.2126*lin(c[0])+0.7152*lin(c[1])+0.0722*lin(c[2]);\nconst Lof=y=>y>0.008856?116*Math.cbrt(y)-16:903.3*y,Yof=L=>L>8?Math.pow((L+16)/116,3):L/903.3;\nconst keep=fg=>yiq(fg)>=218;\nconst cr=(a,b)=>(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);\nfunction okBg(p,bg){if(String(p.get('--pf-x')).trim()==='1')return true; // 글자 없는 장식\n if(yiq(bg)>=170)return false;\n const fg=col(p.get('--pf-fg'));if(!fg||fg[3]<0.01||keep(fg))return true;\n return sat(bg)>=0.45||cr(Yl(bg),Yof(100-0.65*Lof(Yl(fg))))>=3}\nregisterPaint('mp',class{static get inputProperties(){return['--pf-c','--pf-fg','--pf-x','--pf-off']}\n paint(x,s,p){if(off(p))return;const bg=col(p.get('--pf-c'));if(!bg||bg[3]<0.999||!okBg(p,bg))return;\n  x.fillStyle=css(bg);x.fillRect(0,0,s.width,s.height)}});\nregisterPaint('mpt',class{static get inputProperties(){return['--pf-t','--pf-on','--pf-off']}\n paint(x,s,p){if(off(p)||!on(p))return;const c=col(p.get('--pf-t'));if(!c||c[3]<=0)return;x.fillStyle=css(c);x.fillRect(0,0,s.width,s.height)}});\nfunction stopsOf(a,i){const st=[];for(;i<a.length;i++){const tk=topSplit(a[i],true);const c=col(tk[0]);if(!c)return null;const ps=tk.slice(1);\n  if(ps.length>2||ps.some(q=>!/^-?[\\d.]+(%|px)?$/.test(q)))return null;\n  if(!ps.length)st.push([c,null]);else for(const q of ps)st.push([c,q])}\n return st.length>=2?st:null}\nfunction layer(t){t=t.trim();\n const r=t.match(/^radial-gradient\\(([\\s\\S]*)\\)$/);\n if(r){const a=topSplit(r[1],false);let i=0,shape=null,size='farthest-corner',pos=['50%','50%'];\n  if(!col(topSplit(a[0],true)[0])){i=1;let d=' '+a[0].trim()+' ',at=null;const k=d.indexOf(' at ');if(k>=0){at=d.slice(k+4).trim();d=d.slice(0,k)}\n   const lens=[];for(const w of d.trim().split(/\\s+/).filter(Boolean)){if(w==='circle'||w==='ellipse')shape=w;else if(/^(closest|farthest)-(side|corner)$/.test(w))size=w;else if(/^-?[\\d.]+(%|px)?$/.test(w))lens.push(w);else return null}\n   if(lens.length)size=lens;\n   if(at){const pp=at.split(/\\s+/);const K={left:'0%',center:'50%',right:'100%',top:'0%',bottom:'100%'};\n    if(pp.length===1)pos=[K[pp[0]]||pp[0],'50%'];else{let X=pp[0],Y=pp[1];if(/^(top|bottom)$/.test(X)||/^(left|right)$/.test(Y)){const q=X;X=Y;Y=q}pos=[K[X]||X,K[Y]||Y]}}}\n  if(!shape)shape=Array.isArray(size)&&size.length===1?'circle':'ellipse';\n  const st=stopsOf(a,i);return st?{rad:1,shape,size,pos,st}:null}\n const m=t.match(/^(repeating-)?linear-gradient\\(([\\s\\S]*)\\)$/);\n if(!m){const c=col(t);return c?{solid:c}:null}\n const a=topSplit(m[2],false);let ang=180,i=0,corner=null;\n const d=a[0].trim();\n if(/^-?[\\d.]+(deg|rad|turn|grad)$/.test(d)){const v=parseFloat(d);ang=d.endsWith('rad')?v*180/Math.PI:d.endsWith('turn')?v*360:d.endsWith('grad')?v*0.9:v;i=1}\n else if(/^to\\s/.test(d)){const w=d.slice(3).trim().split(/\\s+/).sort().join(' ');const M={top:0,right:90,bottom:180,left:270};\n  if(w in M)ang=M[w];else corner=w;i=1}\n const st=stopsOf(a,i);return st?{rep:!!m[1],ang,corner,st}:null}\nconst opq=g=>g.solid?g.solid[3]>0.999:g.st.every(z=>z[0][3]>0.999);\nfunction grad(t,any){t=String(t||'').trim();if(!t)return null;const L=topSplit(t,false).map(layer);if(!L.length||L.some(g=>!g))return null;\n if(any)return L;\n const bot=L[L.length-1];\n if(!opq(bot)){if(L.length>1||bot.solid||bot.rad||bot.st.some(z=>z[0][3]>0.001&&z[0][3]<0.999))return null;bot.hard=1}\n return L}\nconst lerp=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t,a[3]+(b[3]-a[3])*t];\nfunction prep(g,len){let pos=g.st.map(([c,q])=>q==null?null:(q.endsWith('%')?parseFloat(q)/100:parseFloat(q)/len));\n if(pos[0]==null)pos[0]=0;if(pos[pos.length-1]==null)pos[pos.length-1]=1;\n for(let k=1;k<pos.length;k++)if(pos[k]!=null&&pos[k]<pos[k-1])pos[k]=pos[k-1]; // 앞보다 작으면 앞 값\n for(let k=1;k<pos.length;k++)if(pos[k]==null){let j=k;while(pos[j]==null)j++;for(let q=k;q<j;q++)pos[q]=pos[k-1]+(pos[j]-pos[k-1])*(q-k+1)/(j-k+1);k=j}\n const cs=g.st.map(z=>z[0].slice());\n for(let k=0;k<cs.length;k++)if(cs[k][3]<=0.001){const nb=cs[k+1]&&cs[k+1][3]>0.001?cs[k+1]:cs[k-1];\n  if(nb&&nb[3]>0.001)cs[k]=[nb[0],nb[1],nb[2],0];\n  if(g.hard)for(const n of [k-1,k+1])if(cs[n]&&cs[n][3]>0.001&&Math.abs(pos[n]-pos[k])>1e-6)return null}\n return {P:pos,C:cs}}\nfunction fillStops(gr,P,C){\n const atR=v=>{let j=-1;for(let k=0;k<P.length;k++)if(P[k]<=v)j=k;if(j<0)return C[0];if(j===P.length-1)return C[j];\n  const t=P[j+1]-P[j]>1e-9?(v-P[j])/(P[j+1]-P[j]):0;return lerp(C[j],C[j+1],t)};\n const atL=v=>{let j=P.length;for(let k=P.length-1;k>=0;k--)if(P[k]>=v)j=k;if(j===P.length)return C[P.length-1];if(j===0)return C[0];\n  const t=P[j]-P[j-1]>1e-9?(v-P[j-1])/(P[j]-P[j-1]):1;return lerp(C[j-1],C[j],t)};\n const add=(o,c)=>gr.addColorStop(Math.min(1,Math.max(0,o)),css(c));\n add(0,atR(0));for(let j=0;j<P.length;j++)if(P[j]>0&&P[j]<1)add(P[j],C[j]);add(1,atL(1))}\nfunction drawRad(x,s,g){const W=s.width,H=s.height;const len=(v,full)=>v.endsWith('%')?parseFloat(v)/100*full:parseFloat(v);\n const cx=len(g.pos[0],W),cy=len(g.pos[1],H);let rx,ry;\n const sides=[cx,W-cx,cy,H-cy].map(Math.abs),cor=[[0,0],[W,0],[0,H],[W,H]].map(([a,b])=>Math.hypot(a-cx,b-cy));\n if(Array.isArray(g.size)){if(g.shape==='circle'){rx=ry=len(g.size[0],Math.hypot(W,H)/Math.SQRT2)}else{rx=len(g.size[0],W);ry=len(g.size[1]||g.size[0],H)}}\n else{const k=g.size;\n  if(g.shape==='circle'){rx=ry=k==='closest-side'?Math.min(...sides):k==='farthest-side'?Math.max(...sides):k==='closest-corner'?Math.min(...cor):Math.max(...cor)}\n  else{const sx=k.startsWith('closest')?Math.min(sides[0],sides[1]):Math.max(sides[0],sides[1]),sy=k.startsWith('closest')?Math.min(sides[2],sides[3]):Math.max(sides[2],sides[3]);\n   const f=k.endsWith('corner')?Math.SQRT2:1;rx=sx*f;ry=sy*f}}\n if(!(rx>0&&ry>0))return;\n const q=prep(g,rx);if(!q)return false;let {P,C}=q;const mx=Math.max(1,P[P.length-1]);if(mx>1)P=P.map(v=>v/mx);\n x.save();x.translate(cx,cy);x.scale(1,ry/rx);const gr=x.createRadialGradient(0,0,0,0,0,rx*mx);fillStops(gr,P,C);\n x.fillStyle=gr;x.fillRect(-cx,-cy*rx/ry,W,H*rx/ry);x.restore()}\nfunction drawGrad(x,s,g){const W=s.width,H=s.height;if(g.solid){x.fillStyle=css(g.solid);x.fillRect(0,0,W,H);return}\n if(g.rad)return drawRad(x,s,g);\n let ang=g.ang;if(g.corner){const v=g.corner.split(' ');const ys=v.includes('top')?-1:1,xs=v.includes('left')?-1:1;\n  ang=Math.atan2(xs*H,-ys*W)*180/Math.PI}\n const r=ang*Math.PI/180,dx=Math.sin(r),dy=-Math.cos(r),L=Math.abs(W*dx)+Math.abs(H*dy);if(!(L>0))return;\n const q=prep(g,L);if(!q)return false;const pos=q.P,cs=q.C;\n let P=pos,C=cs;\n if(g.rep){const s0=pos[0],per=pos[pos.length-1]-s0;if(!(per>1e-6))return false;P=[];C=[];\n  const k0=Math.floor((0-pos[pos.length-1])/per),k1=Math.ceil((1-s0)/per);\n  for(let k=k0;k<=k1;k++)for(let j=0;j<pos.length;j++){P.push(pos[j]+k*per);C.push(cs[j])}}\n const cx=W/2,cy=H/2,gr=x.createLinearGradient(cx-dx*L/2,cy-dy*L/2,cx+dx*L/2,cy+dy*L/2);\n fillStops(gr,P,C);x.fillStyle=gr;x.fillRect(0,0,W,H)}\nregisterPaint('mpg',class{static get inputProperties(){return['--pf-g','--pf-f','--pf-x','--pf-fg','--pf-off']}\n paint(x,s,p){const f=String(p.get('--pf-f')).trim();if(off(p)&&f!=='2')return;const L=grad(p.get('--pf-g'),f==='2');if(!L)return;\n  if(f!=='1'&&f!=='2'){const cs=[];for(const g of L){if(g.solid)cs.push(g.solid);else for(const z of g.st)if(z[0][3]>0.5)cs.push(z[0])}\n   if(!cs.length)return;const av=[0,1,2].map(i=>cs.reduce((a,c)=>a+c[i],0)/cs.length).concat(1);\n   const fg=col(p.get('--pf-fg'));\n   if(fg&&fg[3]<0.01&&String(p.get('--pf-x')).trim()!=='1'){if(yiq(av)<140)return} // 글자 모양으로 자른 그라데이션(=글자 색): 밝은 글자만\n   else if(!okBg(p,av))return}\n  for(let k=L.length-1;k>=0;k--){if(drawGrad(x,s,L[k])===false&&k===L.length-1)return}}});\nregisterPaint('mpdisc',class{static get inputProperties(){return['--pf-d']}\n paint(x,s,p){const v=String(p.get('--pf-d')).trim().split(/\\s+/);if(v.length<5)return;\n  const W=s.width,H=s.height,c=(W+H)/2,cs=v.slice(0,4).map(col);if(cs.some(q=>!q))return;\n  const ins=v[4],ix=ins.endsWith('%')?parseFloat(ins)/100*W:parseFloat(ins),iy=ins.endsWith('%')?parseFloat(ins)/100*H:parseFloat(ins);\n  const two=(A,B)=>{x.fillStyle=css(B);x.fillRect(0,0,W,H);x.fillStyle=css(A);x.beginPath();x.moveTo(0,0);x.lineTo(c,0);x.lineTo(0,c);x.closePath();x.fill()};\n  two(cs[0],cs[1]);\n  x.save();x.beginPath();x.ellipse(W/2,H/2,Math.max(0,W/2-ix),Math.max(0,H/2-iy),0,0,Math.PI*2);x.clip();two(cs[2],cs[3]);x.restore()}});"],{type:"text/javascript"}));
  CSS.paintWorklet.addModule(u).then(function(){document.documentElement.classList.add("pfok")},function(){})}}catch(e){}})();</script>
 <meta name="color-scheme" content="light dark"><!-- 라이트·다크 둘 다 된다고 브라우저에 알림 → 삼성 인터넷 다크 모드가 화면을 억지로 어둡게 칠하지 않고 사이트 다크를 씀 -->
-<title>메푸리 – 메이플스토리 주간 보스 결정석·물욕 수익 관리</title>
-<meta name="description" content="메이플스토리 보스 클리어를 캐릭터별로 체크하고, 결정석·물욕템 수익을 주간·월간으로 정리해 주는 무료 보스 트래커예요. 캐릭터 이름만 넣으면 바로 시작할 수 있어요.">
+<title>메푸리 – 메이플 주보 체크 · 결정석 수익 계산 · 물욕 기록</title>
+<meta name="description" content="메이플스토리 일간·주간·월간 보스(주보) 숙제를 캐릭터별로 체크하고, 결정석 판매 수익과 물욕템·파티 분배를 주간·월간으로 정리해 주는 무료 보스 트래커예요. 캐릭터 이름만 넣으면 바로 시작해요.">
 <link rel="canonical" href="https://mepuri.bosslog.workers.dev/">
 <meta name="google-site-verification" content="A1sGY3GXTiqVAXdcKTwHscYfUJ6TRkdi4TvI4hepBYw">
 <meta property="og:type" content="website"><meta property="og:site_name" content="메푸리">
-<meta property="og:title" content="메푸리 – 메이플스토리 주간 보스 결정석·물욕 수익 관리">
-<meta property="og:description" content="보스 클리어 체크와 결정석·물욕 수익 정리를 한 곳에서. 캐릭터 이름만 넣으면 바로 시작해요.">
+<meta property="og:title" content="메푸리 – 메이플 주보 체크 · 결정석 수익 계산 · 물욕 기록">
+<meta property="og:description" content="주보 체크와 결정석·물욕 수익 정리를 한 곳에서. 캐릭터 이름만 넣으면 바로 시작해요.">
 <meta property="og:url" content="https://mepuri.bosslog.workers.dev/">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:image" content="https://mepuri.bosslog.workers.dev/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="메푸리 – 메이플 주간 보스 결정석·물욕 수익 관리">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="naver-site-verification" content=""><!-- 네이버 서치어드바이저 → 웹마스터 도구 → 사이트 등록 → HTML 태그 방식의 content 값을 여기에 -->
+<!-- 구조화 데이터: 사이트 이름(WebSite) · 웹앱 소개 · 아래 「자주 묻는 질문」과 같은 글자 (화면 FAQ를 고치면 여기도 같이) -->
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "WebSite",
+   "@id": "https://mepuri.bosslog.workers.dev/#website",
+   "name": "메푸리",
+   "alternateName": "MEPURI",
+   "url": "https://mepuri.bosslog.workers.dev/",
+   "inLanguage": "ko"
+  },
+  {
+   "@type": "WebApplication",
+   "@id": "https://mepuri.bosslog.workers.dev/#app",
+   "name": "메푸리",
+   "alternateName": "MEPURI",
+   "url": "https://mepuri.bosslog.workers.dev/",
+   "description": "메이플스토리 일간·주간·월간 보스(주보) 숙제를 캐릭터별로 체크하고, 결정석 판매 수익과 물욕템·파티 분배를 주간·월간으로 정리해 주는 무료 보스 트래커예요. 캐릭터 이름만 넣으면 바로 시작해요.",
+   "applicationCategory": "GameApplication",
+   "operatingSystem": "Web",
+   "browserRequirements": "JavaScript를 켠 최신 브라우저",
+   "inLanguage": "ko",
+   "isAccessibleForFree": true,
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "KRW"
+   }
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://mepuri.bosslog.workers.dev/#faq",
+   "inLanguage": "ko",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "결정석 판매 한도는 어떻게 계산하나요?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "주간 보스 결정석은 캐릭터마다 한 주에 12개까지 팔 수 있어서, 메푸리도 캐릭터별로 주간 보스를 12칸까지 세요. 월간 보스는 따로 1칸이고, 시즌 보스는 12개 한도와 따로 계산해요. 보스 설정에서 「12개 한도에 포함」을 끄면 그 보스는 칸에서 빠져요. 수익은 클리어한 날의 결정석 가격 × 내 몫으로 계산해요."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "데이터는 어디에 저장되나요?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "로그인하지 않으면 캐릭터·보스·물욕 기록이 지금 쓰는 브라우저에만 저장되고 서버로 보내지 않아요. 구글로 로그인하면 기록이 계정에 저장돼서 다른 기기에서도 이어서 쓸 수 있어요. 자세한 내용은 개인정보처리방침에 있어요."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "넥슨 계정을 연결해야 하나요?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "아니요. 캐릭터 이름만 넣으면 넥슨 Open API로 공개된 월드·레벨·직업·코디를 불러와요. 넥슨 계정이나 비밀번호는 받지 않아요."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "보스는 언제 초기화되나요?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "한국 시간으로 일간 보스는 매일 0시, 주간 보스는 목요일 0시, 월간 보스는 매달 1일 0시에 초기화돼요. 메푸리도 이 시각에 맞춰 새 주·새 달로 넘어가요."
+     }
+    }
+   ]
+  }
+ ]
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&display=swap" media="print" onload="this.media='all'"><!-- 폰트가 늦거나 막혀도 화면은 먼저 그림 -->
@@ -1006,6 +1083,7 @@ input,select{font-family:inherit;font-size:13px;color:var(--input-fg);--pf-fg:va
   body{display:flex;flex-direction:column;overflow:hidden}
   .top,.banner,.tabs{flex-shrink:0}
   #view{flex:1 1 auto;min-height:0;width:100%;overflow-y:auto}
+  #app{height:100%} /* .page{height:100%}가 #view 높이를 그대로 받게 — 소개·FAQ는 그 아래라 #view를 끝까지 내리면 보여요 */
   .page{height:100%;align-items:stretch;padding-block:16px}
   .col-l,.col-r{min-height:0}
   .clist{overflow-y:auto;overscroll-behavior:contain;padding-right:8px;scrollbar-gutter:stable}
@@ -2236,6 +2314,15 @@ button.sx-trg:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 :root.pfok[data-theme="dark"]{--pf-tc:transparent}
 @media (prefers-color-scheme: dark){:root.pfok:not([data-theme="light"]){--pf-tc:transparent}}
 :root.pfok.theme-fade,:root.theme-fade{--pf-off:1;--pf-tc:initial}
+
+/* 소개·FAQ (JS 없이도 보이는 본문, 검색 엔진용) — 앱 아래에 조용한 바닥글처럼. 실험실 팔레트도 변수만 써서 따라감 */
+.about{margin:40px 0 32px;padding-top:20px;border-top:1px solid var(--border);color:var(--sub);--pf-fg:var(--sub);font-size:12.5px;line-height:1.7}
+.about h1{margin:0 0 4px;font-size:15px;font-weight:800;color:var(--text2);--pf-fg:var(--text2)}
+.about h2{margin:14px 0 4px;font-size:13px;font-weight:700;color:var(--text2);--pf-fg:var(--text2)}
+.about h3{margin:10px 0 0;font-size:12.5px;font-weight:700;color:var(--text2);--pf-fg:var(--text2)}
+.about p{margin:0 0 4px}.about ul{margin:0;padding-left:18px}.about li{margin:1px 0}
+.about b{color:var(--text2);--pf-fg:var(--text2)}.about a{color:inherit;text-decoration:underline}
+@media (min-width:860px){.about-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}}
 </style>
 </head>
 <body>
@@ -2257,7 +2344,38 @@ button.sx-trg:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
     <button class="nav-link" type="button" id="nav-add" aria-haspopup="dialog"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tx">설정</span></button>
   </div>
 </div></nav>
-<main class="wrap" id="view"><p class="boot">메푸리 불러오는 중…</p><noscript><p class="boot">메푸리는 자바스크립트를 켜야 쓸 수 있어요.</p><style>.boot:first-child{display:none}</style></noscript></main>
+<main class="wrap" id="view"><div id="app"><p class="boot">메푸리 불러오는 중…</p><noscript><p class="boot">메푸리는 자바스크립트를 켜야 쓸 수 있어요.</p><style>.boot:first-child{display:none}</style></noscript></div>
+<!-- 소개·FAQ: JS 없이도 보이는 본문 (검색 엔진용). 앱은 위 #app에만 그려서 이 부분은 어느 화면이든 맨 아래에 그대로 남아요. 숨기지 말 것 -->
+<section class="about" id="about" aria-labelledby="about-h">
+<h1 id="about-h">메푸리 – 메이플 주보 체크 · 결정석 · 물욕 수익 관리</h1>
+<p>메푸리는 메이플스토리 보스 숙제(주보)를 캐릭터별로 체크하고, 결정석 판매 수익과 물욕템 기록을 한 곳에서 정리하는 무료 보스 트래커예요. 캐릭터 이름만 넣으면 월드·레벨·직업·코디를 불러와서 바로 시작할 수 있어요.</p>
+<div class="about-cols">
+<div>
+<h2>주요 기능</h2>
+<ul>
+<li><b>보스 체크</b> — 일간·주간·월간 보스 클리어를 캐릭터별로 체크하고, 지난 주 기록도 남길 수 있어요.</li>
+<li><b>보스 설정</b> — 캐릭터마다 잡는 보스·난이도·파티 인원을 정하고, 자주 쓰는 구성은 프리셋으로 저장해요.</li>
+<li><b>결정석 수익 계산</b> — 클리어한 날의 결정석 가격과 내 몫으로 캐릭터별 주간·월간 수익을 계산해요.</li>
+<li><b>물욕 기록</b> — 보스에서 나온 물욕템과 선택 상자 결과를 기록하고, 예상 판매가에서 수수료·분배를 뺀 내 몫을 정리해요.</li>
+<li><b>파티 분배</b> — 파티원·몫·수수료를 정하고, 정산이 남은 기록을 모아 봐요.</li>
+<li><b>수익 통계</b> — 주간·월간·연간 수익 추이와 누적을 그래프로 봐요.</li>
+<li><b>기기 간 이어 쓰기</b> — 구글로 로그인하면 다른 기기에서도 이어서 써요. 로그인하지 않아도 이 브라우저에 저장돼요.</li>
+</ul>
+</div>
+<div>
+<h2>자주 묻는 질문</h2>
+<h3>결정석 판매 한도는 어떻게 계산하나요?</h3>
+<p>주간 보스 결정석은 캐릭터마다 한 주에 12개까지 팔 수 있어서, 메푸리도 캐릭터별로 주간 보스를 12칸까지 세요. 월간 보스는 따로 1칸이고, 시즌 보스는 12개 한도와 따로 계산해요. 보스 설정에서 「12개 한도에 포함」을 끄면 그 보스는 칸에서 빠져요. 수익은 클리어한 날의 결정석 가격 × 내 몫으로 계산해요.</p>
+<h3>데이터는 어디에 저장되나요?</h3>
+<p>로그인하지 않으면 캐릭터·보스·물욕 기록이 지금 쓰는 브라우저에만 저장되고 서버로 보내지 않아요. 구글로 로그인하면 기록이 계정에 저장돼서 다른 기기에서도 이어서 쓸 수 있어요. 자세한 내용은 <a href="/privacy">개인정보처리방침</a>에 있어요.</p>
+<h3>넥슨 계정을 연결해야 하나요?</h3>
+<p>아니요. 캐릭터 이름만 넣으면 넥슨 Open API로 공개된 월드·레벨·직업·코디를 불러와요. 넥슨 계정이나 비밀번호는 받지 않아요.</p>
+<h3>보스는 언제 초기화되나요?</h3>
+<p>한국 시간으로 일간 보스는 매일 0시, 주간 보스는 목요일 0시, 월간 보스는 매달 1일 0시에 초기화돼요. 메푸리도 이 시각에 맞춰 새 주·새 달로 넘어가요.</p>
+</div>
+</div>
+</section>
+</main>
 <div id="layer"></div>
 <div id="toasts" aria-live="polite"></div>
 
@@ -2520,12 +2638,14 @@ const lootBase=n=>LOOT_BASE[lootPKey(n)];
 // LOOT_BASE: 템마다 가장 최근 시세 (최신 날짜에 없는 템은 그 전 값)
 const lootLatest=h=>Object.assign({},...h.map(s=>s.p)),lootDateTxt=h=>(d=>`${+d.slice(5,7)}/${+d.slice(8)}`)(h[h.length-1].d);
 let LOOT_HIST=LOOT_HIST_RAW,LOOT_BASE=lootLatest(LOOT_HIST),LOOT_BASE_DATE=lootDateTxt(LOOT_HIST);
+let LOOT_AUTO=null; // 자동 시세(핑크빈지지) 정보: { src, at, items:{ 템:{ d, n, days, conf, mg, url, basis } } }
+const pbCredit=()=>LOOT_AUTO?' · 시세 <a class="linkish" href="https://pinkbean.gg/item-prices" target="_blank" rel="noopener">핑크빈지지(pinkbean.gg)</a>':'';
 let lootHistC=null;
 // 서버(관리 화면 /admin에서 넣은 시세·설정)가 있으면 그걸 우선. 서버가 안 되면 페이지 안 기본값 그대로
 // 받은 내용 적용: 시세 · 기본 물욕템(보스·난이도마다 기록 창에 켜 둘 템) · 물욕 등급 기준. 서버에서 지운 건 페이지 기본값으로 돌아감
 let LOOT_VER=null,lootSig=null;var MARKS_SRV=null; // 관리 화면에서 정한 그래프 점선 (stats.js가 읽음)
 function lootApply(j){if(!j||typeof j!=='object')return;
-  const sig=JSON.stringify([j.hist||[],j.conf||{}]);LOOT_VER=j.ver!=null?String(j.ver):LOOT_VER;if(sig===lootSig)return;lootSig=sig;
+  const sig=JSON.stringify([j.hist||[],j.conf||{},j.auto||null]);LOOT_VER=j.ver!=null?String(j.ver):LOOT_VER;if(sig===lootSig)return;lootSig=sig;
   const cf=j.conf&&typeof j.conf==='object'?j.conf:{};
   LOOT_ON_SRV=cf.lootOn&&typeof cf.lootOn==='object'&&!Array.isArray(cf.lootOn)?cf.lootOn:null;
   if(typeof sxSetTiers==='function')sxSetTiers(cf.tiers||null);
@@ -2533,10 +2653,13 @@ function lootApply(j){if(!j||typeof j!=='object')return;
   MARKS_SRV=cf.marks&&typeof cf.marks==='object'&&!Array.isArray(cf.marks)?cf.marks:null; // 그래프 점선 (관리 화면)
   try{presetsApply(cf.presets)}catch(e){noteErr&&noteErr(e)} // 추천 프리셋 (관리 화면)
   const H=Array.isArray(j.hist)?j.hist.filter(s=>s&&/^\d{4}\.\d\d\.\d\d$/.test(s.d)&&s.p&&typeof s.p==='object'):[];
+  LOOT_AUTO=j.auto&&typeof j.auto==='object'&&j.auto.items&&typeof j.auto.items==='object'?j.auto:null; // 자동 시세 출처·템별 정보
   if(!H.length){LOOT_HIST=LOOT_HIST_RAW;LOOT_BASE=lootLatest(LOOT_HIST);LOOT_BASE_DATE=lootDateTxt(LOOT_HIST)}
-  else{// 테스트 기간: 서버 시세는 날짜 구분 없이 한 벌 → 모든 날짜에 적용 (서버에 없는 템은 페이지 기본 시세의 최신 값)
-    const p=lootLatest(LOOT_HIST_RAW);H.sort((a,b)=>a.d<b.d?-1:1).forEach(s=>Object.entries(s.p).forEach(([k,v])=>{if(Number.isFinite(+v))p[k]=+v}));
-    LOOT_HIST=[{d:'2000.01.01',p}];LOOT_BASE=p;LOOT_BASE_DATE='최신'}
+  else{// 관리 화면 한 벌(2000.01.01) = 모든 날짜의 바탕(서버에 없는 템은 페이지 기본 시세의 최신 값), 날짜가 붙은 시세(자동 시세) = 그날부터 → 드롭한 날 시세로 계산
+    const num=o=>{const q={};Object.entries(o).forEach(([k,v])=>{if(Number.isFinite(+v))q[k]=+v});return q};
+    const base=lootLatest(LOOT_HIST_RAW),dated=[];
+    H.sort((a,b)=>a.d<b.d?-1:1).forEach(s=>{if(s.d==='2000.01.01')Object.assign(base,num(s.p));else dated.push({d:s.d,p:num(s.p)})});
+    LOOT_HIST=[{d:'2000.01.01',p:base},...dated];LOOT_BASE=lootLatest(LOOT_HIST);LOOT_BASE_DATE=dated.length?lootDateTxt(LOOT_HIST):'최신'}
   lootHistC=null;render()}
 // 받아 오는 때 (관리 화면에서 바꾼 게 열어 둔 사이트에도 들어가게)
 //  · 열 때: 1분 안에 이 브라우저(다른 탭 포함)가 받아 둔 게 있으면 그걸 씀 → 새로고침을 연달아 해도 서버에 안 감
@@ -3415,7 +3538,7 @@ function statusView(){
           <div class="frow"><span class="flbl">다 잡으면</span><span class="sx-fv"><b class="num">${meso(e+l)||'0'}</b><small>${VIEW_OFF&&pastP('W')?'그 주':'이번 주'} 최종</small></span></div></div>`})()}
           <small style="font-size:12px;color:var(--muted);line-height:16px">결정석 가격 · 일간·주간 ${tblLabel(TODAY,'W')} · 월간 ${tblLabel(TODAY,'M')} 표 기준</small></div>
       </div></div></div>
-      <div class="foot"><span>Data based on NEXON Open API${SAME_API?' · <a class="linkish" href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>':''}</span><button class="linkish danger-link" type="button" id="reset">${EMPTY_START?'초기화':'예시 데이터로 초기화'}</button></div>${LEGAL}
+      <div class="foot"><span>Data based on NEXON Open API${pbCredit()}${SAME_API?' · <a class="linkish" href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>':''}</span><button class="linkish danger-link" type="button" id="reset">${EMPTY_START?'초기화':'예시 데이터로 초기화'}</button></div>${LEGAL}
     </aside>
     <section class="col-r">
       <div class="bar"><div class="dots" role="tablist">${[['all','전체'],['D','일간'],['W','주간'],['M','월간']].map(([v,l])=>`<button class="dot${f===v?' on':''}${counts[v]?'':' zero'}" type="button" role="tab" aria-selected="${f===v}"${counts[v]||f===v||(VIEW_OFF&&v!=='all'&&(fillBar(c,v)||addBar(c,v)))?'':' disabled'} data-filter="${v}">${l} <span class="num">${counts[v]}</span></button>`).join('')}</div>
@@ -3980,7 +4103,7 @@ function settingsView(){
     <aside class="col-l"><div class="panel"${fs?' role="dialog" aria-label="보스 설정"':''}>${fs?`<div class="fs-hd"><b>${st.form.slot?'슬롯 바꾸기':'빈 슬롯 채우기'}</b><button type="button" class="cp-x" data-fsclose aria-label="닫기">${I.x(14)}</button></div>`:''}
       <label class="search">${I.search}<input id="q" type="text" placeholder="${st.stab==='preset'?'프리셋 이름 검색':st.stab==='form'?'보스·물욕템 검색':'보스 이름 검색'}" value="${esc(st.q||'')}" aria-label="검색">${st.q?`<button type="button" id="q-clear" aria-label="검색어 지우기" style="color:var(--muted)">${I.x(14)}</button>`:''}</label>${st.stab==='form'?bossSearchRes():''}
       <div class="inner"><div class="ftabs" role="tablist">${[['form','보스 설정'],['preset','프리셋'],['reward','보상']].map(([k,l])=>`<button class="ftab${st.stab===k?' on':''}" type="button" role="tab" aria-selected="${st.stab===k}" data-stab="${k}">${l}</button>`).join('')}</div>${sub}</div>
-    </div><div class="foot"><span>Data based on NEXON Open API</span></div>${LEGAL}</aside>
+    </div><div class="foot"><span>Data based on NEXON Open API${pbCredit()}</span></div>${LEGAL}</aside>
     <section class="col-r">${slotTable()}</section></div>`;
 }
 // 보스 설정 검색 결과: 누르면 그 보스로 (내 목록에 있으면 그 슬롯 고치기, 없으면 새로 넣기)
@@ -5092,8 +5215,8 @@ function statsView(){
   <aside class="col-l"><div class="panel"${fs?` role="dialog" aria-label="${x.lt==='loot'?'물욕템':'파티'}" data-scroll="fs-${x.lt}-${esc(x.lt==='loot'?x.lsel||'':x.psel||'')}"`:''}>${fs?`<div class="fs-hd"><b>${x.lt==='loot'?'물욕템':'파티'}</b><button type="button" class="cp-x" data-fsclose aria-label="닫기">${I.x(14)}</button></div>`:''}
     <div class="inner"><div class="ftabs" role="tablist">${tabs.map(([k,l])=>`<button class="ftab${x.lt===k?' on':''}" type="button" role="tab" aria-selected="${x.lt===k}" data-sxlt="${k}">${l}</button>`).join('')}</div>
       <div class="fbody" data-scroll="sx-${x.lt}">${sub}</div></div>
-  </div><div class="foot"><span>Data based on NEXON Open API</span></div>${LEGAL}</aside>
-  <section class="col-r">${right}<div class="sr-mfoot"><div class="foot"><span>Data based on NEXON Open API</span></div>${LEGAL}</div></section></div>`}
+  </div><div class="foot"><span>Data based on NEXON Open API${pbCredit()}</span></div>${LEGAL}</aside>
+  <section class="col-r">${right}<div class="sr-mfoot"><div class="foot"><span>Data based on NEXON Open API${pbCredit()}</span></div>${LEGAL}</div></section></div>`}
 // 물욕템 줄 펼치기 (열린 줄은 하나만)
 let sxOpen=null,sxRows=[];const sxRowKey=e=>e.c.id+'|'+e.key+'|'+e.n;
 const sxMeta=e=>{const c=e.c;c.lootMeta=c.lootMeta||{};const k=c.lootMeta[e.key]=c.lootMeta[e.key]||{};return k[e.n]=k[e.n]||{}};
@@ -5894,34 +6017,50 @@ function openAdd(){ui.modal={kind:'add',q:'',found:null};renderLayer();setTimeou
 /* ---------- 구글 로그인 + 계정에 기록 저장 ----------
    사이트(Worker)에서만 동작. 기록 전체를 계정에 한 덩어리로 저장하고, rev(저장 번호)로 다른 기기와 겹치는지 확인 */
 var cloud=null; // save()가 먼저 불릴 수 있어서 var
-// 방문 통계 (익명, 실서버에서만): 이 브라우저용 무작위 번호 + 화면을 연 횟수 + 실제로 쓴 시간만 보냄. 기록·캐릭터·IP는 안 보냄
+// 방문 통계 (실서버에서만): 이 브라우저용 무작위 번호 + 화면을 연 횟수 + 실제로 쓴 시간 + 로그인 중인지 + 그날 쓴 화면·기능(썼는지만)
+//  + 다른 사이트에서 들어왔으면 그 도메인만 보냄. 기록·캐릭터·IP는 안 보냄 (기기 종류·시간대는 서버가 정함 — visit-stats.js)
 // 관리 화면에서 '이 브라우저는 세지 않기'를 켜면(mepuri-nostat) 안 보냄
 // 세는 기준 (v0.24.3d)
 //  · 조회: 페이지를 새로 연 횟수(= 일반 광고가 새로 뜨는 횟수). 탭을 켜 둔 채 0시가 지나도 조회는 안 늘고, 0시 뒤에 쓴 시간만 그날 몫(그날 실사용자에는 들어감)
 //  · 체류: 탭이 보이는 동안, 마지막으로 만진(클릭·키·스크롤·마우스·터치) 뒤 3분까지만. 켜 두고 자리를 비운 시간은 안 셈
 //  · 날짜: 실제로 쓴 날로. 0시 20초 전에 그때까지 쓴 시간을 보내고, 0시 뒤는 다음 날 몫. 0시 뒤에 안 만지고 닫으면 다음 날 몫은 안 보냄
 //  · 보내는 때: 탭을 내리거나 닫을 때 + 쓰는 중엔 5분마다 (몰아서 늦게 들어가 다른 날에 붙지 않게)
+//  · 화면·기능: 그날 쓴 화면·창·기록 고침을 비트로 (횟수는 안 셈). 아래 STAT_VW·STAT_MD — 관리 화면 이름표와 맞춤
 const STAT_IDLE=180e3,STAT_TICK=300e3;
-const STAT={sent:false,day:'',nw:0,mem:null,mark:0,act:0,acc:0,tot:0,mid:0}; // mark = 아직 안 센 시간의 시작 · act = 마지막으로 만진 때
+const STAT={sent:false,day:'',nw:0,mem:null,mark:0,act:0,acc:0,tot:0,mid:0,eb:0,so:null,cnt:null}; // mark = 아직 안 센 시간의 시작 · act = 마지막으로 만진 때 · eb = 오늘 쓴 화면·기능 비트 · so·cnt = 기록 고침을 알아보려고 본 기록과 개수
 if(document.visibilityState==='visible'){STAT.mark=STAT.act=Date.now()}
 function statId(){try{if(localStorage.getItem('mepuri-nostat'))return null;let v=localStorage.getItem('mepuri-vid');
   if(!v||!/^[A-Za-z0-9_-]{8,40}$/.test(v)){v=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('mepuri-vid',v);STAT.nw=1}return v}
   catch(e){if(!STAT.mem){try{STAT.mem=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e2){return null}STAT.nw=1}return STAT.mem}}
-function statSend(o){try{if(!SAME_API||!navigator.sendBeacon)return;const v=statId();if(!v)return;navigator.sendBeacon('/api/stat',new Blob([JSON.stringify({...o,v,...(o.t==='pv'?{nw:STAT.nw}:{})})],{type:'text/plain'}))}catch(e){}}
+function statSend(o){try{if(!SAME_API||!navigator.sendBeacon)return;const v=statId();if(!v)return;const x={...o,v,li:cloud&&cloud.user?1:0};if(STAT.eb)x.e=STAT.eb;if(o.t==='pv')x.nw=STAT.nw;if(!x.r)delete x.r;
+  navigator.sendBeacon('/api/stat',new Blob([JSON.stringify(x)],{type:'text/plain'}))}catch(e){}}
+// 화면·기능 (그날 썼나만): 0 보스 현황 · 1 보스 설정 · 2 수익 관리 · 3~7 수익 관리 안 추이·구성·잔디·표·결과
+//  · 8~15 창: 캐릭터 추가·캐릭터 목록/편집·로그인·계정·파티원·새 소식·설정·프리셋 적용 · 16 보스 기록 고침 · 17 물욕 기록 고침 · 18 캐릭터 추가함 (서버는 20칸까지 받음)
+const STAT_VW={trend:3,part:4,heat:5,tab:6},STAT_MD={add:8,chars:9,cedit:9,login:10,cloud:11,'cloud-del':11,mates:12,news:13,set:14,pconf:15};
+function statCnt(){let c=0,l=0;for(const ch of st.chars||[]){for(const k in ch.clears||{})c+=(ch.clears[k]||[]).length;for(const k in ch.loot||{})l+=(ch.loot[k]||[]).length}return [c,l,(st.chars||[]).length]}
+function statScr(){try{let b=st.tab==='settings'?2:st.tab==='stats'?4:1;
+  if(st.tab==='stats'){const k=document.querySelector('.rp-top')?7:STAT_VW[st.sx&&st.sx.vw];if(k)b|=1<<k}
+  const m=ui.modal&&STAT_MD[ui.modal.kind];if(m)b|=1<<m;
+  // 기록 고침: 같은 기록(st)에서 개수가 바뀌었을 때만 셈 (계정·다른 탭에서 통째로 받아 온 건 안 셈)
+  const n=statCnt();if(STAT.so===st&&STAT.cnt){if(n[0]!==STAT.cnt[0])b|=1<<16;if(n[1]!==STAT.cnt[1])b|=1<<17;if(n[2]>STAT.cnt[2])b|=1<<18}STAT.so=st;STAT.cnt=n;
+  STAT.eb|=b}catch(e){}}
+// 들어온 곳: 다른 사이트에서 왔으면 그 도메인만 (주소 전체·검색어는 안 보냄)
+function statRef(){try{const u=new URL(document.referrer);return u.origin!==location.origin&&/^https?:$/.test(u.protocol)?u.hostname:''}catch(e){return ''}}
 const statToday=()=>kst().toISOString().slice(0,10);
 const statMid=()=>{const k=kst();return Date.now()-(((k.getUTCHours()*60+k.getUTCMinutes())*60+k.getUTCSeconds())*1000+k.getUTCMilliseconds())}; // 오늘 한국 0시 (Date.now 기준)
-function statPv(){if(STAT.sent||!SAME_API)return;STAT.sent=true;STAT.day=statToday();statSend({t:'pv',li:cloud&&cloud.user?1:0});statArm()}
+function statPv(){if(STAT.sent||!SAME_API)return;STAT.sent=true;STAT.day=statToday();statScr();statSend({t:'pv',r:statRef()});statArm()}
 // 날짜가 바뀌었으면(0시 뒤에 다시 보거나 만짐): 못 보낸 어제 몫은 버리고(0시 직전에 이미 보냄) 오늘 몫을 새로 셈.
 //  페이지를 새로 연 게 아니라 조회는 안 늘림 (광고 기준: 새로 뜬 광고가 없음) · 하루 3시간 한도는 새로
-function statDay(){if(!STAT.sent)return;const d=statToday();if(d===STAT.day)return;STAT.day=d;STAT.tot=0;STAT.acc=0}
+function statDay(){if(!STAT.sent)return;const d=statToday();if(d===STAT.day)return;STAT.day=d;STAT.tot=0;STAT.acc=0;STAT.eb=0}
 // 쓴 시간 쌓기: [mark, 지금] 가운데 마지막으로 만진 뒤 3분까지, 그리고 오늘 0시 뒤만
 function statCredit(t){if(!STAT.mark)return;const from=Math.max(STAT.mark,statMid()),to=Math.min(t,STAT.act+STAT_IDLE);if(to>from)STAT.acc+=to-from;STAT.mark=t}
 // 보내기 (min초 넘게 쌓였을 때, 하루 3시간까지). 날짜가 바뀌었는데 0시 뒤에 안 만졌으면 버림
 function statFlush(min){if(!STAT.sent)return;if(STAT.day!==statToday()){STAT.acc=0;return}
-  const s=Math.floor(STAT.acc/1000);if(s<min)return;STAT.acc-=s*1000;const n=Math.min(s,10800-STAT.tot);if(n<=0)return;STAT.tot+=n;statSend({t:'stay',s:n})}
+  const s=Math.floor(STAT.acc/1000);if(s<min)return;STAT.acc-=s*1000;const n=Math.min(s,10800-STAT.tot);if(n<=0)return;STAT.tot+=n;statScr();statSend({t:'stay',s:n})}
 // 만짐: 자주 오는 이벤트(마우스 움직임·스크롤)는 5초에 한 번만 봄
 function statAct(){if(document.visibilityState!=='visible')return;const t=Date.now();if(STAT.mark&&t-STAT.act<5000)return;statDay();if(STAT.mark)statCredit(t);else STAT.mark=t;STAT.act=t}
 ['pointerdown','keydown','wheel','touchstart','pointermove','scroll'].forEach(ev=>addEventListener(ev,statAct,{passive:true,capture:true}));
+addEventListener('click',()=>setTimeout(statScr,0),{passive:true,capture:true}); // 누른 뒤 바뀐 화면·창·기록을 봄 (그날 쓴 화면·기능)
 function statHide(){statCredit(Date.now());STAT.mark=0;statFlush(3)}
 function statShow(){STAT.mark=STAT.act=Date.now();statDay()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')statShow();else statHide()});
@@ -6607,7 +6746,8 @@ function render(){
   // 보스 설정·수익 기록은 늘 오늘 기준 (지난 기록 수정은 보스 현황에서만) — 보스 현황으로 돌아오면 보던 날짜 그대로
   if(st.tab!=='status'&&VIEW_OFF){ui.voff=VIEW_OFF;VIEW_OFF=0;ui.cal=null;calcDates()}
   else if(st.tab==='status'&&ui.voff){VIEW_OFF=ui.voff;ui.voff=0;calcDates()}
-  const v=document.getElementById('view');
+  const v=document.getElementById('app')||document.getElementById('view'); // 앱 화면은 #view 안 #app에 그려요 (#view 맨 끝 소개·FAQ는 그대로 두려고)
+  if(v.id==='app'&&v._tab!==st.tab){v._tab=st.tab;v.parentNode.scrollTop=0} // 탭을 바꾸면 #view를 맨 위로 (넓은 화면에서 소개를 보다 바꿔도 새 화면이 위부터)
   try{renderBanner();renderTabs();paintThemeBtn();saveScroll();
   if(!st.chars.length&&st.tab!=='stats'){v.innerHTML=noChars();document.getElementById('nc-add').onclick=e=>{e.stopPropagation();openAdd()}}
   else if(st.tab==='settings'){v.innerHTML=settingsView();bindSettings()}

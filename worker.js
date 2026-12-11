@@ -76,12 +76,13 @@
  *                                    k='crystal' 결정석 가격표·출시일·안내 { tables:[{from:{D,W,M},price}], open, notice } — 사이트는 없으면 페이지 안 기본 표
  *                                    k='marks'   그래프 점선 { auto:{날짜:{t,off}}, add:[{d,t}] } — 가격표 적용일 점선의 이름·숨김 + 직접 넣은 점선
  *                                    → GET /api/loot-prices 응답의 conf로 사이트에 전달
- *   POST /api/admin/stats            { days } 방문 통계 (최근 days일, 1~90) — 날짜별 조회수·실사용자·로그인·새 방문·체류, 가입자 수
+ *   POST /api/admin/stats            { days: 7|30|90|365 } 방문 통계 — DAU·WAU·MAU·리텐션·유지/이탈·사용 시간·기기·유입·화면/기능·사람 기준 (visit-stats.js)
  *
- * 방문 통계 (D1 데이터베이스 DB — 익명)
- *   POST /api/stat                   사이트가 보내는 방문 신호 { t:'pv'|'stay', v: 브라우저 무작위 번호, li, nw, s } → 늘 204
+ * 방문 통계 (D1 데이터베이스 DB) — 자세한 건 visit-stats.js 맨 위
+ *   POST /api/stat                   사이트가 보내는 방문 신호 { t:'pv'|'stay', v: 브라우저 무작위 번호, li, nw, s, e, r } → 늘 204
  *                                    같은 사이트(Origin)에서 온 것만, 봇 이름이 붙은 브라우저는 안 셈, 접속 주소마다 1분 20번까지 (메모리에서만 셈)
- *                                    번호는 해시로만 저장하고 IP는 저장 안 함. 180일 지난 날은 신호 100번에 한 번꼴·관리 화면에서 통계를 볼 때 지움
+ *                                    번호는 해시로만 저장하고 IP는 저장 안 함. 브라우저별 줄은 35일 뒤 지우고 날짜별 숫자 요약(stat_day)만 남김
+ *                                    로그인한 채면 계정에 '최근 35일 중 쓴 날'만 기록 (stat_acct — 사람 기준 숫자용, 브라우저 번호와 안 묶음)
  *   관리 화면: /admin  (비밀번호를 5번 틀리면 그 주소에서 15분, 사이트 전체로 1시간에 30번 넘게 틀리면 막힘.
  *                      맞으면 30분짜리 관리 쿠키를 줘서 그동안은 비밀번호 없이 저장 — 비밀번호는 브라우저에 안 남김)
  */
@@ -94,6 +95,7 @@ const TTL = { id: 60 * 60 * 24, basic: 60 * 10, scheduler: 60 * 5 };
 
 // 베타 화면 (관리자만): Wrangler가 .html을 글자(Text)로 묶어 넣음 — 사이트 파일(public)이 아니라서 /beta 입구를 거치지 않고는 못 받음
 import BETA_HTML from './beta/index.html';
+import { AUTO_PATH, autoPricesRoute, withAuto } from './auto-prices.js';
 
 export default {
   async fetch(req, env, ctx) {
@@ -122,6 +124,11 @@ export default {
         return fail(500, 'SERVER', '서버 오류예요. 잠시 후 다시 시도해 주세요', {});
       }
     }
+    // 자동 시세 (핑크빈지지 → GitHub Actions가 보냄, 전용 토큰)
+    if (url.pathname === AUTO_PATH) {
+      try { return await autoPricesRoute(req, env, { onChange: () => bumpVer(env.DB) }); }
+      catch (e) { return fail(500, 'SERVER', '서버 오류예요. 잠시 후 다시 시도해 주세요', {}); }
+    }
     // 물욕 시세: 읽기는 누구나, 고치기는 관리 비밀번호
     if (url.pathname === '/api/loot-prices' || url.pathname === '/api/loot-ver' || url.pathname.startsWith('/api/admin/')) {
       try { return await lootPrices(req, env, url, cors); }
@@ -130,13 +137,8 @@ export default {
         return fail(500, 'SERVER', '서버 오류예요. 잠시 후 다시 시도해 주세요', {});
       }
     }
-    // 방문 통계 신호: 응답은 늘 바로 204 (실패해도 사이트에 영향 없음). 본문은 응답 전에 읽고, 저장은 응답 뒤에
-    if (url.pathname === '/api/stat') {
-      if (req.method === 'POST' && env.DB) {
-        try { const hitv = statGuard(req) ? await statRead(req, url) : null; if (hitv) ctx.waitUntil(statSave(env.DB, hitv).catch(() => {})); } catch (e) { /* 조용히 */ }
-      }
-      return new Response(null, { status: 204, headers: noStore() });
-    }
+    // 방문 통계 신호: 응답은 늘 바로 204 (실패해도 사이트에 영향 없음). 본문은 응답 전에 읽고, 저장·요약은 응답 뒤에 (visit-stats.js)
+    if (url.pathname === '/api/stat') return statBeacon(req, env, ctx, url);
     // 공유 링크 만들기·목록·지우기 (같은 사이트에서만, POST)
     if (url.pathname.startsWith('/api/share/')) return shareApi(req, env, ctx, url, false);
     // 건의함 (글·댓글·하트·신고, 같은 사이트에서만, POST). 처음엔 베타에서만 열림 (site_conf boardMode)
@@ -476,8 +478,10 @@ async function account(req, env, url) {
   }
   if (p === '/api/account' && m === 'DELETE') {
     await ensureShareSchema(env.DB); // 공유 링크를 한 번도 안 만든 서버면 표부터 (없는 표를 지우면 계정 삭제가 실패하니)
+    await ensureStatSchema(env.DB); // 방문 통계 표도 같은 이유로 (계정이 쓴 날 기록 stat_acct를 같이 지우려고)
     await env.DB.batch([
       env.DB.prepare('DELETE FROM share_links WHERE user_id = ?1').bind(me.id), // 그 계정의 공유 링크도 바로 지움
+      env.DB.prepare('DELETE FROM stat_acct WHERE user_id = ?1').bind(me.id), // 방문 통계: 이 계정이 쓴 날 기록 (최근 35일)
       env.DB.prepare('DELETE FROM user_state WHERE user_id = ?1').bind(me.id),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(me.id),
       env.DB.prepare('DELETE FROM users WHERE id = ?1').bind(me.id),
@@ -654,7 +658,7 @@ async function lootPrices(req, env, url, cors) {
   }
   if (p === '/api/loot-prices' && m === 'GET') {
     // 새로고침을 연달아 해도 데이터베이스는 30초에 한 번만 읽음 (같은 서버 안에서 응답을 기억). 관리 화면에서 저장하면 바로 잊음
-    if (!LOOT_MEMO || Date.now() - LOOT_MEMO.at >= LOOT_MEMO_MS) LOOT_MEMO = { at: Date.now(), body: await lootBody(env.DB) };
+    if (!LOOT_MEMO || Date.now() - LOOT_MEMO.at >= LOOT_MEMO_MS) LOOT_MEMO = { at: Date.now(), body: await withAuto(env.DB, await lootBody(env.DB)) };
     return json(LOOT_MEMO.body, 200, { ...cors, 'cache-control': 'public, max-age=60' });
   }
   if (m !== 'POST') throw new HttpError(405, 'METHOD', 'POST 요청만 받아요');
@@ -678,7 +682,7 @@ async function lootPrices(req, env, url, cors) {
     h.append('set-cookie', betaCookie(await betaToken(env, Date.now() + BETA_DAYS * 864e5), BETA_DAYS * 86400));
     return new Response(JSON.stringify({ ok: true, days: BETA_DAYS }), { status: 200, headers: h });
   }
-  if (p === '/api/admin/state') return json(await lootBody(env.DB), 200, { ...noStore(), ...keep }); // 관리 화면: 기억해 둔 값 말고 바로 지금 값
+  if (p === '/api/admin/state') return json(await withAuto(env.DB, await lootBody(env.DB), { merge: false }), 200, { ...noStore(), ...keep }); // 관리 화면: 기억해 둔 값 말고 바로 지금 값
   if (p === '/api/admin/conf') { // { k, v } 사이트 설정 하나 저장 · v가 null이면 지워서 기본값으로
     const k = String(body.k || '');
     if (!CONF_KEYS.includes(k)) throw new HttpError(400, 'CONF', '없는 설정이에요');
@@ -689,7 +693,7 @@ async function lootPrices(req, env, url, cors) {
     await bumpVer(env.DB);
     return json({ ok: true, k, v }, 200, { ...noStore(), ...keep });
   }
-  if (p === '/api/admin/stats') return json(await statReport(env.DB, body.days), 200, { ...noStore(), ...keep });
+  if (p === '/api/admin/stats') return json(await statAdmin(env.DB, body), 200, { ...noStore(), ...keep });
   if (p === '/api/admin/shares') return json(await shareAdminList(env.DB), 200, { ...noStore(), ...keep });
   if (p === '/api/admin/board') return json(await boardAdmin(env.DB, body), 200, { ...noStore(), ...keep }); // 건의함 처리 { act: list·hide·show·del·status·mute·mode·role }
   if (p === '/api/admin/share-del') {
@@ -1428,78 +1432,12 @@ a{display:inline-flex;align-items:center;height:44px;margin-top:20px;padding:0 2
 <body><main><b>MEPURI</b><h1>없거나 기간이 지난 링크예요</h1><p>결산 공유 링크는 만든 날부터 ${SHARE_DAYS}일 동안만 볼 수 있어요.<br>만든 사람이 지웠을 수도 있어요.</p><a href="/">메푸리에서 내 결산 보기</a></main></body></html>`;
 }
 
-// ── 방문 통계 (익명) ──
-// 사이트를 연 브라우저마다 무작위 번호(사이트가 만들어 브라우저에 둠)를 해시해서, 날짜(한국 시간)별로 한 줄씩:
-//   pv 그날 화면을 연 횟수 · li 로그인한 채로 열었나 · nw 이 브라우저의 첫 방문이었나 · st 화면을 보고 있던 초 (하루 12시간까지)
-// 신호 하나에 데이터베이스 쓰기 한 번. IP는 남발 방지로 메모리에서만 셈
-const STAT_BOT = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|curl|wget|python|axios|node-fetch|undici|go-http|okhttp|java\/|phantom/i;
-const STAT_STAY_MAX = 3 * 3600, STAT_DAY_ST = 12 * 3600, STAT_KEEP_DAYS = 180;
-let STAT_PRUNE_P = 0.01;
-async function statRead(req, url) {
-  // 다른 사이트에서 보낸 건 안 셈. Origin이 없는 브라우저는 같은 사이트 표시(Sec-Fetch-Site·Referer)로 확인
-  const og = req.headers.get('Origin');
-  if (og ? og !== url.origin : !(req.headers.get('Sec-Fetch-Site') === 'same-origin' || (req.headers.get('Referer') || '').startsWith(url.origin + '/'))) return null;
-  const ua = req.headers.get('User-Agent') || '';
-  if (!ua || STAT_BOT.test(ua)) return null;
-  if (+(req.headers.get('content-length') || 0) > 512) return null;
-  const text = await req.text(); if (text.length > 512) return null;
-  let o; try { o = JSON.parse(text); } catch { return null; }
-  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-  const v = typeof o.v === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(o.v) ? o.v : null;
-  if (!v) return null;
-  if (o.t === 'pv') return { t: 'pv', v, li: o.li ? 1 : 0, nw: o.nw ? 1 : 0 };
-  if (o.t === 'stay') { const s = Math.round(Number(o.s)); return s >= 1 ? { t: 'stay', v, s: Math.min(s, STAT_STAY_MAX) } : null; }
-  return null;
-}
-const STAT_HITS = new Map();
-function statGuard(req) { // 접속 주소(IPv6는 /64)마다 1분 20번까지 — 넘으면 조용히 안 셈
-  const raw = req.headers.get('CF-Connecting-IP') || 'unknown';
-  const ip = raw.includes(':') ? raw.split(':').slice(0, 4).join(':') : raw;
-  const win = Math.floor(Date.now() / 60000);
-  if (STAT_HITS.size > 5000) for (const [k, h] of STAT_HITS) if (h.win !== win) STAT_HITS.delete(k);
-  let h = STAT_HITS.get(ip); if (!h || h.win !== win) { h = { win, n: 0 }; STAT_HITS.set(ip, h); }
-  return ++h.n <= 20;
-}
-async function statSave(db, x) {
-  await ensureStatSchema(db);
-  const d = kstDay(0), v = (await sha256('mepuri-vid:' + x.v)).slice(0, 16);
-  if (Math.random() < STAT_PRUNE_P) await db.prepare('DELETE FROM stat_vis WHERE d < ?1').bind(kstDay(-STAT_KEEP_DAYS)).run(); // 180일 지난 날 가끔 청소
-  if (x.t === 'pv') {
-    await db.prepare('INSERT INTO stat_vis (d, v, li, nw, pv, st) VALUES (?1, ?2, ?3, ?4, 1, 0) ON CONFLICT(d, v) DO UPDATE SET pv = pv + 1, li = MAX(li, ?3)')
-      .bind(d, v, x.li, x.nw).run();
-  } else {
-    await db.prepare('INSERT INTO stat_vis (d, v, li, nw, pv, st) VALUES (?1, ?2, 0, 0, 0, MIN(?3, ?4)) ON CONFLICT(d, v) DO UPDATE SET st = MIN(st + ?3, ?4)')
-      .bind(d, v, x.s, STAT_DAY_ST).run();
-  }
-}
-// 한국 시간 날짜 'YYYY.MM.DD' (add: 며칠 뒤/앞)
+// ── 방문 통계 → visit-stats.js (수집 · 2단 저장 · 날짜별 요약 · 관리 화면 숫자) ──
+import { statBeacon, statAdmin, ensureStatSchema } from './visit-stats.js';
+// 한국 시간 날짜 'YYYY.MM.DD' (add: 며칠 뒤/앞) — 공유 링크가 씀
 function kstDay(add, at) {
   const t = new Date((at ?? Date.now()) + 9 * 3600000 + (add || 0) * 86400000);
   return `${t.getUTCFullYear()}.${String(t.getUTCMonth() + 1).padStart(2, '0')}.${String(t.getUTCDate()).padStart(2, '0')}`;
-}
-async function statReport(db, daysIn) {
-  await ensureStatSchema(db); await ensureSchema(db);
-  const days = Math.min(90, Math.max(1, parseInt(daysIn, 10) || 30)), from = kstDay(-(days - 1));
-  await db.prepare('DELETE FROM stat_vis WHERE d < ?1').bind(kstDay(-STAT_KEEP_DAYS)).run(); // 오래된 날 정리
-  const r = await db.prepare(`SELECT d, COUNT(*) AS uv, SUM(pv) AS pv, SUM(li) AS li, SUM(nw) AS nw,
-      SUM(CASE WHEN st > 0 THEN 1 ELSE 0 END) AS stn, SUM(st) AS st FROM stat_vis WHERE d >= ?1 GROUP BY d ORDER BY d`).bind(from).all();
-  const uniq = async n => ((await db.prepare('SELECT COUNT(DISTINCT v) AS n FROM stat_vis WHERE d >= ?1').bind(kstDay(-(n - 1))).first()) || {}).n || 0;
-  // 가입: users.created_at(ISO, UTC) → 한국 날짜로 묶음
-  const since = new Date(Date.now() - (days + 1) * 86400000).toISOString();
-  const ur = await db.prepare('SELECT created_at FROM users WHERE created_at >= ?1').bind(since).all();
-  const join = {};
-  for (const u of ur.results || []) { const t = Date.parse(u.created_at); if (Number.isFinite(t)) { const k = kstDay(0, t); if (k >= from) join[k] = (join[k] || 0) + 1; } }
-  const tot = await db.prepare('SELECT COUNT(*) AS n FROM users').first();
-  const rows = (r.results || []).map(x => ({ d: x.d, pv: x.pv || 0, uv: x.uv || 0, li: x.li || 0, nw: x.nw || 0, stn: x.stn || 0, st: x.st || 0 }));
-  return { days, today: kstDay(0), rows, join, users: (tot && tot.n) || 0, u7: await uniq(7), u30: await uniq(30) };
-}
-let statSchemaReady = false;
-async function ensureStatSchema(db) {
-  if (statSchemaReady) return;
-  await db.prepare(`CREATE TABLE IF NOT EXISTS stat_vis (
-    d TEXT NOT NULL, v TEXT NOT NULL, li INTEGER NOT NULL DEFAULT 0, nw INTEGER NOT NULL DEFAULT 0,
-    pv INTEGER NOT NULL DEFAULT 0, st INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (d, v))`).run();
-  statSchemaReady = true;
 }
 
 let priceSchemaReady = false;

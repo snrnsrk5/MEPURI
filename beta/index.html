@@ -14535,34 +14535,50 @@ function openAdd(){ui.modal={kind:'add',q:'',found:null};renderLayer();setTimeou
 /* ---------- 구글 로그인 + 계정에 기록 저장 ----------
    사이트(Worker)에서만 동작. 기록 전체를 계정에 한 덩어리로 저장하고, rev(저장 번호)로 다른 기기와 겹치는지 확인 */
 var cloud=null; // save()가 먼저 불릴 수 있어서 var
-// 방문 통계 (익명, 실서버에서만): 이 브라우저용 무작위 번호 + 화면을 연 횟수 + 실제로 쓴 시간만 보냄. 기록·캐릭터·IP는 안 보냄
+// 방문 통계 (실서버에서만): 이 브라우저용 무작위 번호 + 화면을 연 횟수 + 실제로 쓴 시간 + 로그인 중인지 + 그날 쓴 화면·기능(썼는지만)
+//  + 다른 사이트에서 들어왔으면 그 도메인만 보냄. 기록·캐릭터·IP는 안 보냄 (기기 종류·시간대는 서버가 정함 — visit-stats.js)
 // 관리 화면에서 '이 브라우저는 세지 않기'를 켜면(mepuri-nostat) 안 보냄
 // 세는 기준 (v0.24.3d)
 //  · 조회: 페이지를 새로 연 횟수(= 일반 광고가 새로 뜨는 횟수). 탭을 켜 둔 채 0시가 지나도 조회는 안 늘고, 0시 뒤에 쓴 시간만 그날 몫(그날 실사용자에는 들어감)
 //  · 체류: 탭이 보이는 동안, 마지막으로 만진(클릭·키·스크롤·마우스·터치) 뒤 3분까지만. 켜 두고 자리를 비운 시간은 안 셈
 //  · 날짜: 실제로 쓴 날로. 0시 20초 전에 그때까지 쓴 시간을 보내고, 0시 뒤는 다음 날 몫. 0시 뒤에 안 만지고 닫으면 다음 날 몫은 안 보냄
 //  · 보내는 때: 탭을 내리거나 닫을 때 + 쓰는 중엔 5분마다 (몰아서 늦게 들어가 다른 날에 붙지 않게)
+//  · 화면·기능: 그날 쓴 화면·창·기록 고침을 비트로 (횟수는 안 셈). 아래 STAT_VW·STAT_MD — 관리 화면 이름표와 맞춤
 const STAT_IDLE=180e3,STAT_TICK=300e3;
-const STAT={sent:false,day:'',nw:0,mem:null,mark:0,act:0,acc:0,tot:0,mid:0}; // mark = 아직 안 센 시간의 시작 · act = 마지막으로 만진 때
+const STAT={sent:false,day:'',nw:0,mem:null,mark:0,act:0,acc:0,tot:0,mid:0,eb:0,so:null,cnt:null}; // mark = 아직 안 센 시간의 시작 · act = 마지막으로 만진 때 · eb = 오늘 쓴 화면·기능 비트 · so·cnt = 기록 고침을 알아보려고 본 기록과 개수
 if(document.visibilityState==='visible'){STAT.mark=STAT.act=Date.now()}
 function statId(){try{if(BETA||BLS.getItem('mepuri-nostat'))return null;let v=BLS.getItem('mepuri-vid');
   if(!v||!/^[A-Za-z0-9_-]{8,40}$/.test(v)){v=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');BLS.setItem('mepuri-vid',v);STAT.nw=1}return v}
   catch(e){if(!STAT.mem){try{STAT.mem=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e2){return null}STAT.nw=1}return STAT.mem}}
-function statSend(o){try{if(!SAME_API||!navigator.sendBeacon)return;const v=statId();if(!v)return;navigator.sendBeacon('/api/stat',new Blob([JSON.stringify({...o,v,...(o.t==='pv'?{nw:STAT.nw}:{})})],{type:'text/plain'}))}catch(e){}}
+function statSend(o){try{if(!SAME_API||!navigator.sendBeacon)return;const v=statId();if(!v)return;const x={...o,v,li:cloud&&cloud.user?1:0};if(STAT.eb)x.e=STAT.eb;if(o.t==='pv')x.nw=STAT.nw;if(!x.r)delete x.r;
+  navigator.sendBeacon('/api/stat',new Blob([JSON.stringify(x)],{type:'text/plain'}))}catch(e){}}
+// 화면·기능 (그날 썼나만): 0 보스 현황 · 1 보스 설정 · 2 수익 관리 · 3~7 수익 관리 안 추이·구성·잔디·표·결과
+//  · 8~15 창: 캐릭터 추가·캐릭터 목록/편집·로그인·계정·파티원·새 소식·설정·프리셋 적용 · 16 보스 기록 고침 · 17 물욕 기록 고침 · 18 캐릭터 추가함 (서버는 20칸까지 받음)
+const STAT_VW={trend:3,part:4,heat:5,tab:6},STAT_MD={add:8,chars:9,cedit:9,login:10,cloud:11,'cloud-del':11,mates:12,news:13,set:14,pconf:15};
+function statCnt(){let c=0,l=0;for(const ch of st.chars||[]){for(const k in ch.clears||{})c+=(ch.clears[k]||[]).length;for(const k in ch.loot||{})l+=(ch.loot[k]||[]).length}return [c,l,(st.chars||[]).length]}
+function statScr(){try{let b=st.tab==='settings'?2:st.tab==='stats'?4:1;
+  if(st.tab==='stats'){const k=document.querySelector('.rp-top')?7:STAT_VW[st.sx&&st.sx.vw];if(k)b|=1<<k}
+  const m=ui.modal&&STAT_MD[ui.modal.kind];if(m)b|=1<<m;
+  // 기록 고침: 같은 기록(st)에서 개수가 바뀌었을 때만 셈 (계정·다른 탭에서 통째로 받아 온 건 안 셈)
+  const n=statCnt();if(STAT.so===st&&STAT.cnt){if(n[0]!==STAT.cnt[0])b|=1<<16;if(n[1]!==STAT.cnt[1])b|=1<<17;if(n[2]>STAT.cnt[2])b|=1<<18}STAT.so=st;STAT.cnt=n;
+  STAT.eb|=b}catch(e){}}
+// 들어온 곳: 다른 사이트에서 왔으면 그 도메인만 (주소 전체·검색어는 안 보냄)
+function statRef(){try{const u=new URL(document.referrer);return u.origin!==location.origin&&/^https?:$/.test(u.protocol)?u.hostname:''}catch(e){return ''}}
 const statToday=()=>kst().toISOString().slice(0,10);
 const statMid=()=>{const k=kst();return Date.now()-(((k.getUTCHours()*60+k.getUTCMinutes())*60+k.getUTCSeconds())*1000+k.getUTCMilliseconds())}; // 오늘 한국 0시 (Date.now 기준)
-function statPv(){if(STAT.sent||!SAME_API)return;STAT.sent=true;STAT.day=statToday();statSend({t:'pv',li:cloud&&cloud.user?1:0});statArm()}
+function statPv(){if(STAT.sent||!SAME_API)return;STAT.sent=true;STAT.day=statToday();statScr();statSend({t:'pv',r:statRef()});statArm()}
 // 날짜가 바뀌었으면(0시 뒤에 다시 보거나 만짐): 못 보낸 어제 몫은 버리고(0시 직전에 이미 보냄) 오늘 몫을 새로 셈.
 //  페이지를 새로 연 게 아니라 조회는 안 늘림 (광고 기준: 새로 뜬 광고가 없음) · 하루 3시간 한도는 새로
-function statDay(){if(!STAT.sent)return;const d=statToday();if(d===STAT.day)return;STAT.day=d;STAT.tot=0;STAT.acc=0}
+function statDay(){if(!STAT.sent)return;const d=statToday();if(d===STAT.day)return;STAT.day=d;STAT.tot=0;STAT.acc=0;STAT.eb=0}
 // 쓴 시간 쌓기: [mark, 지금] 가운데 마지막으로 만진 뒤 3분까지, 그리고 오늘 0시 뒤만
 function statCredit(t){if(!STAT.mark)return;const from=Math.max(STAT.mark,statMid()),to=Math.min(t,STAT.act+STAT_IDLE);if(to>from)STAT.acc+=to-from;STAT.mark=t}
 // 보내기 (min초 넘게 쌓였을 때, 하루 3시간까지). 날짜가 바뀌었는데 0시 뒤에 안 만졌으면 버림
 function statFlush(min){if(!STAT.sent)return;if(STAT.day!==statToday()){STAT.acc=0;return}
-  const s=Math.floor(STAT.acc/1000);if(s<min)return;STAT.acc-=s*1000;const n=Math.min(s,10800-STAT.tot);if(n<=0)return;STAT.tot+=n;statSend({t:'stay',s:n})}
+  const s=Math.floor(STAT.acc/1000);if(s<min)return;STAT.acc-=s*1000;const n=Math.min(s,10800-STAT.tot);if(n<=0)return;STAT.tot+=n;statScr();statSend({t:'stay',s:n})}
 // 만짐: 자주 오는 이벤트(마우스 움직임·스크롤)는 5초에 한 번만 봄
 function statAct(){if(document.visibilityState!=='visible')return;const t=Date.now();if(STAT.mark&&t-STAT.act<5000)return;statDay();if(STAT.mark)statCredit(t);else STAT.mark=t;STAT.act=t}
 ['pointerdown','keydown','wheel','touchstart','pointermove','scroll'].forEach(ev=>addEventListener(ev,statAct,{passive:true,capture:true}));
+addEventListener('click',()=>setTimeout(statScr,0),{passive:true,capture:true}); // 누른 뒤 바뀐 화면·창·기록을 봄 (그날 쓴 화면·기능)
 function statHide(){statCredit(Date.now());STAT.mark=0;statFlush(3)}
 function statShow(){STAT.mark=STAT.act=Date.now();statDay()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')statShow();else statHide()});
