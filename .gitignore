@@ -1,0 +1,6 @@
+.wrangler/
+node_modules/
+tools/hunt/caps/
+.dev.vars
+_private/
+CLAUDE.local.md

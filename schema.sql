@@ -81,3 +81,25 @@ CREATE INDEX IF NOT EXISTS share_user ON share_links(user_id);
 CREATE INDEX IF NOT EXISTS share_dev ON share_links(dev);
 CREATE INDEX IF NOT EXISTS share_exp ON share_links(exp);
 -- 새 링크 만들기 설정은 site_conf의 k='share' 한 줄 ('off' 멈춤 · 'admin' 관리자만 · 'all' 모두, 없으면 'admin')
+
+-- 건의함 (11.22). 이름은 몬스터+번호(nm)만 저장해서 보여 줌 · who = 'u:계정번호' 또는 'd:기기 키 해시' (진짜 이름·이메일·IP는 안 보여 줌)
+CREATE TABLE IF NOT EXISTS board_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, uid INTEGER, nm TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'got',   -- 'got' 받음 · 'review' 검토 중 · 'done' 반영됨
+  hidden INTEGER NOT NULL DEFAULT 0,    -- 신고 3명이면 자동으로 1 (관리 화면에서 되살리기)
+  hearts INTEGER NOT NULL DEFAULT 0, cmts INTEGER NOT NULL DEFAULT 0, reps INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS board_cmts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER NOT NULL, who TEXT NOT NULL, uid INTEGER, nm TEXT NOT NULL,
+  body TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, hearts INTEGER NOT NULL DEFAULT 0, reps INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS board_cmts_pid ON board_cmts(pid);
+CREATE TABLE IF NOT EXISTS board_hearts (kind TEXT NOT NULL, id INTEGER NOT NULL, uid INTEGER NOT NULL, PRIMARY KEY (kind, id, uid));
+-- 신고: 신고한 사람은 who(해시)만 — 글쓴이에게 안 보여 줌
+CREATE TABLE IF NOT EXISTS board_reports (kind TEXT NOT NULL, id INTEGER NOT NULL, who TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id, who));
+-- 쓰기 막기: 금칙어 n번째 → 10분 · 1시간 · 1일
+CREATE TABLE IF NOT EXISTS board_mute (who TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0);
+
+-- 넥슨 공지 등 사이트 전체가 같이 쓰는 응답 기억 (11.30 · 메이플 진행 중 이벤트, 3시간마다 새로) — Worker가 처음 쓸 때 만듦
+CREATE TABLE IF NOT EXISTS nx_cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, at INTEGER NOT NULL);

@@ -1,0 +1,10 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mepuri-local",
+      "url": "http://127.0.0.1:8799",
+      "port": 8799
+    }
+  ]
+}

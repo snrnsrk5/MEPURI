@@ -1,0 +1,6 @@
+{
+  "name": "mepuri-hunt-tools",
+  "private": true,
+  "description": "메푸리 사냥 기록 판독 엔진 시험·견본 만들기 (사이트에는 build_asset.py 결과물만 올라감)",
+  "dependencies": { "pngjs": "^7.0.0" }
+}

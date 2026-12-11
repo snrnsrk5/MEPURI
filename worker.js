@@ -16,6 +16,7 @@
  *   GET /api/character/basic?ocid=…    저장해 둔 ocid로 다시 불러오기(새로고침)
  *   GET /api/character/basic?ocid=…&date=YYYY-MM-DD   그날 기준 정보 (지난 월드 확인용)
  *   GET /api/scheduler?ocid=…          인게임 스케줄러(보스 완료 여부) 원본 그대로
+ *   GET /api/events                    메이플 진행 중 이벤트 (넥슨 공지 notice-event) — 누구나 · 넥슨은 사이트 전체에서 3시간에 한 번 (D1 nx_cache에 기억) · 그림(th)은 넥슨 홈페이지 이벤트 목록에서 3시간에 한 번
  *   GET /api/look?u=외형이미지주소     넥슨 외형 이미지를 같은 주소로 전달 (사이트가 캐릭터 부분만 잘라 쓰려고)
  *
  * 구글 로그인 + 기록 저장 (D1 데이터베이스 DB, 비밀값 GOOGLE_CLIENT_ID 필요)
@@ -67,6 +68,8 @@
  *   POST /api/admin/shares       관리 화면: 숫자(살아 있는 링크·오늘 만든 수·본 횟수) + 목록(주인 이메일은 일부만)
  *   POST /api/admin/share-del    { id } 관리자가 링크 지우기
  *   POST /api/admin/share-mode   { mode } 새 링크 만들기: 'off' 멈춤 · 'admin' 관리자만(베타) · 'all' 모두 (처음엔 'admin')
+ *   POST /api/board/<list|post|comment|heart|report|delete>  건의함 (베타는 /beta/api/board/…) — 아래 boardApi 설명
+ *   POST /api/admin/board            { act, … } 건의함 처리 (신고 글 가리기·되살리기·지우기·상태·쓰기 막기·열기 설정·운영자 표시)
  *   POST /api/admin/conf             { k, v } 사이트 설정 저장 (v가 null이면 지워서 기본값으로)
  *                                    k='tiers'  물욕 등급 기준 { black, red, dia, gold, silver, bronze } (억 이상)
  *                                    k='lootOn' 보스·난이도마다 물욕 기록 창에 기본으로 켜 둘 템 { '보스이름|난이도': [템…] }
@@ -136,6 +139,17 @@ export default {
     }
     // 공유 링크 만들기·목록·지우기 (같은 사이트에서만, POST)
     if (url.pathname.startsWith('/api/share/')) return shareApi(req, env, ctx, url, false);
+    // 건의함 (글·댓글·하트·신고, 같은 사이트에서만, POST). 처음엔 베타에서만 열림 (site_conf boardMode)
+    if (url.pathname.startsWith('/api/board/')) return boardApi(req, env, ctx, url, false);
+    // 메이플 진행 중 이벤트 (넥슨 공지 API) — 누구나, 로그인 필요 없음. 넥슨은 3시간에 한 번만 부르고 그 사이엔 D1에 기억한 것 (11.30 · 홈 「이번 주 일정」)
+    if (url.pathname === '/api/events') {
+      if (req.method !== 'GET') return fail(405, 'METHOD', 'GET 요청만 받아요', cors);
+      try { shareGuard(req); return json(await mapleEvents(env), 200, { ...cors, 'cache-control': 'public, max-age=600' }); }
+      catch (e) {
+        if (e instanceof HttpError) return fail(e.status, e.code, e.message, e.retry ? { ...cors, 'retry-after': String(e.retry) } : cors);
+        return fail(502, 'EVENTS', '이벤트 일정을 불러오지 못했어요', cors);
+      }
+    }
     if (req.method !== 'GET') return fail(405, 'METHOD', 'GET 요청만 받아요', cors);
 
     // 넥슨 조회: 로그인 확인 + 남발 방지 (외형 그림은 IP 제한만)
@@ -314,7 +328,71 @@ class HttpError extends Error {
 
 const SESSION_COOKIE = 'mp_sess';
 const SESSION_DAYS = 30;
-const MAX_STATE = 900 * 1024; // 기록 한 덩어리 최대 크기 (D1 한 칸 제한보다 넉넉히 작게)
+const MAX_STATE = 1900000; // 기록 한 덩어리 최대 크기(바이트). D1 한 칸 제한(2,000,000바이트)보다 조금 작게 — 예전엔 글자 수 900K였는데 한글은 3바이트라 넘칠 수 있었음
+const GZ_TAG = 'gz1'; // 압축 기록 표시 (앱이 gzip → base64로 보냄. 서버는 그대로 저장·전달만 해서 CPU를 안 씀)
+
+// 저장된 기록 응답: 문자열을 그대로 이어 붙임 (최대 1.9MB를 파싱했다 다시 만들지 않음)
+//  · 압축 기록 + 압축을 아는 앱 → { z }   · 압축 기록 + 옛 탭/압축 못 하는 브라우저 → 서버가 풀어서 { data }
+async function stateResp(row, status, gzOk, pre) {
+  let body;
+  if (!row) body = `{${pre}"data":null,"rev":0,"updatedAt":null}`;
+  else {
+    const tail = `,"rev":${Number(row.rev) || 0},"updatedAt":${JSON.stringify(row.updated_at || null)}}`;
+    const d = String(row.data);
+    if (!d.startsWith(GZ_TAG + ':')) body = `{${pre}"data":${d}${tail}`;
+    else if (gzOk) body = `{${pre}"z":"${d}"${tail}`; // base64라 따옴표 안에 그대로 넣어도 안전 (PUT에서 확인)
+    else { // 드문 경우라 서버가 풀어 줌. 깨진 기록이면 빈 기록으로 착각해 덮어쓰지 않게 오류로
+      const t = await gunzipText(d.slice(GZ_TAG.length + 1)); JSON.parse(t);
+      body = `{${pre}"data":${t}${tail}`;
+    }
+  }
+  return new Response(body, { status, headers: { 'content-type': 'application/json; charset=utf-8', ...noStore() } });
+}
+function b64Bytes(b64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
+  const s = atob(b64), bin = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bin[i] = s.charCodeAt(i); return bin;
+}
+const gunzipStream = bin => new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
+async function gunzipText(b64) {
+  return await new Response(gunzipStream(b64Bytes(b64))).text();
+}
+// 압축 기록 검사 (저장 전): 깨진 압축본이 계정에 들어가지 않게.
+// 계산 시간은 '풀린 크기'에 비례 (재 보니 풀린 424KB ≈ 2.3ms, 1.3MB ≈ 6ms, 3.4MB ≈ 16ms — 무료 서버는 요청당 10ms)
+//  · 풀린 크기가 GZ_FULL 이하(지금 기록은 약 180KB) → 끝까지 풀어서 JSON·캐릭터 목록까지 확인
+//  · 넘으면 그 자리에서 멈추고 앞부분이 기록의 시작('{')인지만 확인 (압축이 아무리 잘 돼도 계산 시간이 안 늘어남)
+const GZ_FULL = 600000; // 풀린 바이트
+async function gzOk(b64) {
+  try {
+    const bin = b64Bytes(b64);
+    if (bin.length < 18 || bin[0] !== 0x1f || bin[1] !== 0x8b) return false; // gzip 머리
+    const rd = gunzipStream(bin).getReader(), parts = []; let n = 0;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      parts.push(value); n += value.byteLength;
+      if (n > GZ_FULL) { // 큼: 앞부분만 보고 멈춤
+        try { await rd.cancel(); } catch {}
+        return new TextDecoder().decode(parts[0].subarray(0, 64)).trimStart().startsWith('{');
+      }
+    }
+    const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.byteLength; }
+    const v = JSON.parse(new TextDecoder().decode(all));
+    return !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.chars);
+  } catch { return false; }
+}
+// 본문 읽기: 크기(바이트)를 먼저 보고, 읽는 도중에도 넘으면 바로 멈춤 (큰 본문을 통째로 메모리에 올리지 않음)
+async function readText(req, max, msg) {
+  const cl = Number(req.headers.get('content-length'));
+  if (cl > max) throw new HttpError(413, 'TOO_BIG', msg);
+  if (!req.body) return '';
+  const rd = req.body.getReader(), parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    n += value.byteLength; if (n > max) { try { await rd.cancel(); } catch {} throw new HttpError(413, 'TOO_BIG', msg); }
+    parts.push(value);
+  }
+  const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
 
 async function account(req, env, url) {
   const p = url.pathname, m = req.method;
@@ -367,24 +445,32 @@ async function account(req, env, url) {
 
   if (p === '/api/state' && m === 'GET') {
     const row = await env.DB.prepare('SELECT data, rev, updated_at FROM user_state WHERE user_id = ?1').bind(me.id).first();
-    return json(row ? { data: JSON.parse(row.data), rev: row.rev, updatedAt: row.updated_at } : { data: null, rev: 0, updatedAt: null }, 200, noStore());
+    return stateResp(row, 200, req.headers.get('x-mepuri-enc') === GZ_TAG, '');
   }
   if (p === '/api/state' && m === 'PUT') {
     await ensureRateSchema(env.DB);
     await hit(env.DB, 'save:' + me.id, 60, 40, '저장을 너무 자주 했어요'); // 정상 사용은 1분에 몇 번 (V7)
-    const text = await req.text();
-    if (text.length > MAX_STATE) throw new HttpError(413, 'TOO_BIG', '기록이 너무 커서 저장하지 못했어요');
-    let body; try { body = JSON.parse(text); } catch { throw new HttpError(400, 'JSON', '잘못된 요청이에요'); }
-    if (!body || typeof body.data !== 'object' || body.data === null) throw new HttpError(400, 'DATA', '저장할 기록이 없어요');
-    const base = Number.isInteger(body.rev) ? body.rev : -1;
-    const data = JSON.stringify(body.data), now = new Date().toISOString();
+    const gz = req.headers.get('x-mepuri-enc') === GZ_TAG; // 압축 기록: 본문 = 'gz1:' + base64(gzip(JSON)). 뜯지 않고 그대로 보관
+    const text = await readText(req, MAX_STATE, '기록이 너무 커서 저장하지 못했어요');
+    let base, data;
+    if (gz) {
+      if (!text.startsWith(GZ_TAG + ':') || text.length < 8 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text.slice(4))) throw new HttpError(400, 'DATA', '저장할 기록이 없어요');
+      if (!(await gzOk(text.slice(GZ_TAG.length + 1)))) throw new HttpError(400, 'BROKEN', '기록이 깨져서 저장하지 않았어요. 계정에 있던 기록은 그대로예요');
+      const rv = Number(req.headers.get('x-mepuri-rev'));
+      base = Number.isInteger(rv) ? rv : -1; data = text;
+    } else { // 옛 방식(압축 안 함): 옛 탭·압축을 못 하는 브라우저
+      let body; try { body = JSON.parse(text); } catch { throw new HttpError(400, 'JSON', '잘못된 요청이에요'); }
+      if (!body || typeof body.data !== 'object' || body.data === null) throw new HttpError(400, 'DATA', '저장할 기록이 없어요');
+      base = Number.isInteger(body.rev) ? body.rev : -1; data = JSON.stringify(body.data);
+    }
+    const now = new Date().toISOString();
     // rev가 같을 때만 저장 (다른 기기에서 먼저 저장했으면 덮어쓰지 않음)
     const r = base === 0
       ? await env.DB.prepare('INSERT INTO user_state (user_id, data, rev, updated_at) SELECT ?1, ?2, 1, ?3 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1) ON CONFLICT(user_id) DO NOTHING').bind(me.id, data, now).run() // 계정을 막 지운 뒤 들어온 저장은 안 남김 (V8)
       : await env.DB.prepare('UPDATE user_state SET data = ?2, rev = rev + 1, updated_at = ?3 WHERE user_id = ?1 AND rev = ?4').bind(me.id, data, now, base).run();
     if (!r.meta || !r.meta.changes) {
       const row = await env.DB.prepare('SELECT data, rev, updated_at FROM user_state WHERE user_id = ?1').bind(me.id).first();
-      return json({ error: { name: 'CONFLICT', message: '다른 기기에서 먼저 저장한 기록이 있어요' }, data: row ? JSON.parse(row.data) : null, rev: row ? row.rev : 0, updatedAt: row ? row.updated_at : null }, 409, noStore());
+      return stateResp(row, 409, gz, '"error":{"name":"CONFLICT","message":"다른 기기에서 먼저 저장한 기록이 있어요"},');
     }
     return json({ rev: base + 1, updatedAt: now }, 200, noStore());
   }
@@ -449,6 +535,77 @@ async function nameMemoPut(db, name, out) {
   if (!memoReady) { await db.prepare('CREATE TABLE IF NOT EXISTS name_memo (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER NOT NULL)').run(); memoReady = true; }
   await db.prepare('INSERT INTO name_memo (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, exp = ?3').bind(name.toLowerCase(), JSON.stringify(out), now + NAME_MEMO_SEC).run();
   if (Math.random() < 0.02) await db.prepare('DELETE FROM name_memo WHERE exp < ?1').bind(now).run(); // 지난 것 가끔 청소
+}
+// 메이플 진행 중 이벤트 — 넥슨 공지 API notice-event (최근 20개 · 시작·끝 날짜, KST)
+// 넥슨 권장: 실시간 또는 하루 한 번 이상 → 3시간마다 새로 받고, 그 사이엔 D1(nx_cache)에 기억한 걸 돌려줌 (workers.dev는 Cache API가 안 남아서 D1)
+// 넥슨이 안 되면(키 없음·한도·오류) 기억해 둔 옛 목록을 stale:true로. 처음부터 없으면 502. 링크는 넥슨 주소(https, *.nexon.com)만
+const EV_SEC = 3 * 3600;
+// 썬데이 메이플 공지는 「일요일 전 마지막 출근일 오전 10시」(보통 금요일, 쉬는 날이면 목·수요일 — 12.06 사용자) →
+// 수·목·금 오전 10~12시(한국 시간)에 다가오는 일요일 썬데이가 목록에 아직 없으면 3시간 대신 10분마다 새로 받음 (하루 최대 12번 더)
+const EV_SUN_SEC = 600;
+function evSunWait(nowSec, list) {
+  const k = new Date((nowSec + 9 * 3600) * 1000), dw = k.getUTCDay(), h = k.getUTCHours(); // UTC getter = 한국 시간
+  if (dw < 3 || dw > 5 || h < 10 || h >= 12) return false;
+  const sun = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + 7 - dw)).toISOString().slice(0, 10);
+  return !(list || []).some(e => /썬데이/.test(String(e.t || '')) && String(e.e || '').slice(0, 10) === sun);
+}
+let nxCacheReady = false;
+const evUrl = u => { try { const x = new URL(String(u || '')); return x.protocol === 'https:' && /(^|\.)nexon\.com$/.test(x.hostname) ? x.toString() : ''; } catch { return ''; } };
+async function mapleEventsRaw(env) {
+  const db = env.DB;
+  if (!db) throw new HttpError(500, 'NO_DB', '데이터베이스가 없어요');
+  if (!nxCacheReady) { await db.prepare('CREATE TABLE IF NOT EXISTS nx_cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, at INTEGER NOT NULL)').run(); nxCacheReady = true; }
+  const now = Math.floor(Date.now() / 1000);
+  const row = await db.prepare('SELECT v, at FROM nx_cache WHERE k = ?1').bind('notice-event').first();
+  let old = null; if (row) { try { old = JSON.parse(row.v); } catch { old = null; } }
+  if (old && now - row.at < (evSunWait(now, old) ? EV_SUN_SEC : EV_SEC)) return { at: row.at, events: old };
+  try {
+    if (!env.NEXON_API_KEY) throw new Error('NO_KEY');
+    const site = parseInt(env.RATE_SITE_DAY, 10); // 사이트 전체 하루 한도를 넣었으면 같이 셈 (하루 8번쯤)
+    if (site > 0) { await ensureRateSchema(db); await hit(db, 'site', 86400, site, '오늘 사이트 전체 조회 한도를 다 썼어요'); }
+    const res = await fetch(NEXON + 'notice-event', { headers: { 'x-nxopen-api-key': env.NEXON_API_KEY }, signal: AbortSignal.timeout(10000) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(body.event_notice)) throw new Error('NEXON');
+    const cut = (v, n) => String(v == null ? '' : v).slice(0, n);
+    const list = body.event_notice.slice(0, 30).map(e => ({ t: cut(e.title, 120), u: evUrl(e.url), d: cut(e.date, 25), s: cut(e.date_event_start, 25), e: cut(e.date_event_end, 25) }));
+    await db.prepare('INSERT INTO nx_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind('notice-event', JSON.stringify(list), now).run();
+    return { at: now, events: list };
+  } catch (e) {
+    if (old) return { at: row.at, events: old, stale: true };
+    throw e instanceof HttpError ? e : new HttpError(502, 'EVENTS', '이벤트 일정을 불러오지 못했어요');
+  }
+}
+// 이벤트 그림 (12.06 · 넥슨 API엔 그림이 없음): 넥슨 홈페이지 이벤트 목록(/News/Event · robots.txt가 안 막음)을 읽어 그림 주소만 뽑아 붙임
+//  · 평소 3시간에 한 번 · 6시간 안에 새로 올라온 이벤트인데 그림이 없으면 10분 뒤 다시(금요일 10시 썬데이 공지 등) · 못 읽었으면 30분 뒤 다시
+//  · 홈페이지 모양이 바뀌어 못 읽으면 지난 그림을 그대로 쓰고, 그것도 없으면 그림 없이(화면은 기본 무늬) — 이벤트 목록 자체는 안 막힘
+const EV_PAGE = 'https://maplestory.nexon.com/News/Event';
+const EVTH_SEC = 3 * 3600, EVTH_NEW = 600, EVTH_RETRY = 1800;
+const evKey = t => String(t || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
+function parseEventThumbs(html) {
+  const out = {}, re = /<a href="\/News\/Event\/(\d+)"><img src="([^"]+)"[^>]*><\/a>\s*<dl>\s*<dt><a href="\/News\/Event\/\d+">([^<]*)<\/a>/g;
+  let m; while ((m = re.exec(html))) { const th = evUrl(m[2].replace(/&amp;/g, '&')); if (!th) continue; out['n' + m[1]] = th; const k = evKey(m[3]); if (k) out['t' + k] = th; }
+  return out;
+}
+const evThumbOf = (e, m) => { const n = /\/News\/Event\/(?:Ongoing\/)?(\d+)/i.exec(e.u || ''); return (n && m['n' + n[1]]) || m['t' + evKey(e.t)] || ''; };
+async function eventThumbs(db, now, list) {
+  const row = await db.prepare('SELECT v, at FROM nx_cache WHERE k = ?1').bind('event-thumbs').first();
+  let old = null; if (row) { try { old = JSON.parse(row.v); } catch { old = null; } }
+  const map = (old && old.m) || {};
+  const fresh = (list || []).some(e => !e.th && !evThumbOf(e, map) && now - Date.parse(e.d || '') / 1000 < 6 * 3600);
+  if (old && now - row.at < (old.f ? EVTH_RETRY : fresh ? EVTH_NEW : EVTH_SEC)) return map;
+  let got = null;
+  try {
+    const res = await fetch(EV_PAGE, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(8000) });
+    if (res.ok) { got = parseEventThumbs((await res.text()).slice(0, 1000000)); if (Object.keys(got).length < 2) got = null; }
+  } catch { got = null; }
+  await db.prepare('INSERT INTO nx_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind('event-thumbs', JSON.stringify(got ? { m: got } : { m: map, f: 1 }), now).run();
+  return got || map;
+}
+async function mapleEvents(env) {
+  const r = await mapleEventsRaw(env);
+  try { const m = await eventThumbs(env.DB, Math.floor(Date.now() / 1000), r.events); r.events = (r.events || []).map(e => { if (e.th) return e; const th = evThumbOf(e, m); return th ? { ...e, th } : e; }); }
+  catch { /* 그림은 없어도 됨 */ }
+  return r;
 }
 // 넥슨을 실제로 부를 때만 세는 한도: 계정 1분·하루, 사이트 전체 하루 (캐시에서 돌려준 응답은 안 셈)
 async function chargeNexon(env, me) {
@@ -534,6 +691,7 @@ async function lootPrices(req, env, url, cors) {
   }
   if (p === '/api/admin/stats') return json(await statReport(env.DB, body.days), 200, { ...noStore(), ...keep });
   if (p === '/api/admin/shares') return json(await shareAdminList(env.DB), 200, { ...noStore(), ...keep });
+  if (p === '/api/admin/board') return json(await boardAdmin(env.DB, body), 200, { ...noStore(), ...keep }); // 건의함 처리 { act: list·hide·show·del·status·mute·mode·role }
   if (p === '/api/admin/share-del') {
     const id = String(body.id || '');
     if (!SHARE_ID.test(id)) throw new HttpError(400, 'ID', '링크 주소가 이상해요');
@@ -817,10 +975,232 @@ async function betaOk(req, env) {
   return sig === await betaSig(env, e);
 }
 async function beta(req, env, url, ctx) {
+  if (url.pathname.startsWith('/beta/api/board/')) return boardApi(req, env, ctx, url, await betaOk(req, env)); // 베타 화면의 건의함
   if (url.pathname.startsWith('/beta/api/share/')) return shareApi(req, env, ctx, url, await betaOk(req, env)); // 베타 화면의 공유 링크 (베타 쿠키 확인은 '관리자만' 모드에서)
   if (!(await betaOk(req, env))) return new Response(null, { status: 302, headers: { location: '/', ...noStore() } }); // 관리자 아니면 정식 사이트로
   if (url.pathname !== '/beta/') return new Response(null, { status: 307, headers: { location: '/beta/', ...noStore() } }); // 화면은 /beta/ 하나
   return new Response(BETA_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'x-robots-tag': 'noindex, nofollow', ...noStore() } }); // 검색에 안 걸리게 · 늘 새 화면
+}
+
+// ── 건의함 (11.22) ──
+// 글: 로그인한 사람만 (하루 3개) · 댓글: 누구나 (같은 사람 20초에 1개, 비회원은 Turnstile 키가 있으면 확인) · 하트: 로그인한 사람만
+// 이름: 메이플 몬스터 + 번호 (계정마다 / 기기마다 늘 같음). 진짜 이름·이메일은 안 보여 줌. 운영자 표시는 서버만 붙임 (site_conf 'boardRoles')
+// 금칙어를 쓰면 저장 안 하고 잠깐 쓰기 금지 (10분 → 1시간 → 1일). 신고가 3명 쌓이면 자동으로 가려지고 관리 화면에서 처리
+// 신고한 사람은 글쓴이에게 안 알려짐 (신고 표에는 해시만)
+// 열기: site_conf 'boardMode' — 'off' 닫음 · 'admin' 베타에서만(처음 값) · 'all' 모두
+const BOARD_POST_DAY = 3, BOARD_CMT_SEC = 20, BOARD_HIDE_AT = 3;
+const BOARD_MON = ['주황버섯', '파란버섯', '초록버섯', '뿔버섯', '좀비버섯', '슬라임', '달팽이', '파란 달팽이', '빨간 달팽이', '스텀프', '다크 스텀프', '돼지', '리본돼지', '옥토퍼스', '이블아이', '와일드보어', '루팡', '페어리', '주니어 예티', '페페', '드레이크', '스톤골렘', '버블링', '주니어 네키', '크로코', '텍스', '쿨리 좀비', '머쉬맘', '핑크빈', '예티', '레이스', '샐리온'];
+const BOARD_BAD = ['씨발', '시발', 'ㅅㅂ', 'ㅆㅂ', '씨빨', '병신', 'ㅂㅅ', '븅신', '좆', 'ㅈ같', '개새', '새끼', '니애미', '느금', '엠창', '애미', '애비', '미친놈', '미친년', '닥쳐', '꺼져', '지랄', 'ㅈㄹ', '창녀', '걸레', '한남', '한녀', '틀딱', '장애인새', '자살해', '뒤져', '뒈져', '섹스', '야동', '보지', '자지'];
+const BOARD_AD = /(https?:\/\/|www\.|open\.kakao|오픈\s*채팅|카톡\s*아이디|텔레\s*그램|t\.me\/|\.(com|net|kr|io|gg|xyz)\b)/i;
+const boardNorm = s => String(s).toLowerCase().replace(/[\s\d!-/:-@[-`{-~·ㆍ_]+/g, '');
+const boardBad = s => { const n = boardNorm(s); return BOARD_BAD.some(w => n.includes(w)) || BOARD_AD.test(String(s)); };
+let boardSchemaReady = false;
+async function ensureBoardSchema(db) {
+  if (boardSchemaReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS board_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, uid INTEGER, nm TEXT NOT NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'got', hidden INTEGER NOT NULL DEFAULT 0,
+      hearts INTEGER NOT NULL DEFAULT 0, cmts INTEGER NOT NULL DEFAULT 0, reps INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS board_cmts (id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER NOT NULL, who TEXT NOT NULL, uid INTEGER, nm TEXT NOT NULL,
+      body TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, hearts INTEGER NOT NULL DEFAULT 0, reps INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`),
+    db.prepare('CREATE INDEX IF NOT EXISTS board_cmts_pid ON board_cmts(pid)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS board_hearts (kind TEXT NOT NULL, id INTEGER NOT NULL, uid INTEGER NOT NULL, PRIMARY KEY (kind, id, uid))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS board_reports (kind TEXT NOT NULL, id INTEGER NOT NULL, who TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id, who))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS board_mute (who TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0)'),
+  ]);
+  boardSchemaReady = true;
+}
+async function boardConf(db, k, def) { try { const r = await db.prepare('SELECT v FROM site_conf WHERE k = ?1').bind(k).first(); return r ? JSON.parse(r.v) : def; } catch { return def; } }
+async function boardName(who) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mepuri-board-nm|' + who))); return BOARD_MON[(h[0] << 8 | h[1]) % BOARD_MON.length] + ' #' + String((h[2] << 16 | h[3] << 8 | h[4]) % 10000).padStart(4, '0'); }
+const boardRole = (roles, uid) => (uid != null && roles && roles[uid]) || null; // { r:'dev'|'admin', n:'표시 이름' }
+const boardOut = (r, roles, myUid, mine) => {
+  const ro = boardRole(roles, r.uid);
+  return { id: r.id, nm: ro && ro.n ? ro.n : r.nm, role: ro ? ro.r : '', guest: r.uid == null, at: r.at, hearts: r.hearts, mine: !!mine, ...(r.title != null ? { title: r.title, body: r.body, status: r.status, cmts: r.cmts } : { body: r.body }) };
+};
+async function boardMuteCheck(db, who) {
+  const m = await db.prepare('SELECT until FROM board_mute WHERE who = ?1').bind(who).first();
+  if (m && m.until > Date.now()) { const w = Math.ceil((m.until - Date.now()) / 60000); throw new HttpError(429, 'MUTED', `쓰기가 잠깐 막혔어요. ${w >= 60 ? Math.ceil(w / 60) + '시간' : w + '분'} 뒤에 다시 써 주세요`); }
+}
+async function boardStrike(db, who) { // 금칙어: 10분 → 1시간 → 1일
+  const r = await db.prepare('INSERT INTO board_mute (who, n, until) VALUES (?1, 1, 0) ON CONFLICT(who) DO UPDATE SET n = n + 1 RETURNING n').bind(who).first();
+  const n = r ? r.n : 1, ms = n <= 1 ? 600000 : n === 2 ? 3600000 : 86400000;
+  await db.prepare('UPDATE board_mute SET until = ?2 WHERE who = ?1').bind(who, Date.now() + ms).run();
+  throw new HttpError(400, 'BAD_WORD', `쓸 수 없는 말이 있어요. ${n <= 1 ? '10분' : n === 2 ? '1시간' : '하루'} 동안 글·댓글을 쓸 수 없어요`);
+}
+async function turnstileOk(env, req, token) {
+  if (!env.TURNSTILE_SECRET) return true; // 키를 아직 안 넣었으면 건너뜀
+  if (typeof token !== 'string' || !token || token.length > 2048) return false;
+  const f = new FormData(); f.append('secret', env.TURNSTILE_SECRET); f.append('response', token); f.append('remoteip', req.headers.get('CF-Connecting-IP') || '');
+  try { const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: f }); const j = await r.json(); return !!(j && j.success); } catch { return false; }
+}
+const boardTxt = (v, max) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f​-‏‪-‮⁦-⁩]/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+async function boardApi(req, env, ctx, url, isBeta) {
+  try {
+    if (req.method !== 'POST') throw new HttpError(405, 'METHOD', 'POST 요청만 받아요');
+    if (!env.DB) throw new HttpError(503, 'NO_DB', '데이터베이스가 아직 설정되지 않았어요');
+    const origin = req.headers.get('Origin');
+    if (origin && origin !== url.origin) throw new HttpError(403, 'ORIGIN', '다른 사이트에서는 요청할 수 없어요');
+    if (req.headers.get('x-mepuri') !== '1') throw new HttpError(403, 'HEADER', '잘못된 요청이에요');
+    shareGuard(req); // 접속 주소마다 1분 60번 (공유 링크와 같이 셈)
+    const op = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
+    if (!['list', 'post', 'comment', 'heart', 'report', 'delete'].includes(op)) throw new HttpError(404, 'NOT_FOUND', '없는 주소예요');
+    await ensureSchema(env.DB); await ensureRateSchema(env.DB); await ensurePriceSchema(env.DB); await ensureBoardSchema(env.DB);
+    const mode = await boardConf(env.DB, 'boardMode', 'admin');
+    if (mode === 'off' || (mode === 'admin' && !isBeta)) throw new HttpError(403, 'BOARD_OFF', '건의함은 아직 준비 중이에요');
+    const body = await readJson(req, 8 * 1024);
+    const me = env.GOOGLE_CLIENT_ID ? await sessionUser(req, env) : null;
+    const dk = typeof body.dk === 'string' && /^[A-Za-z0-9_-]{32,64}$/.test(body.dk) ? body.dk : '';
+    const who = me ? 'u:' + me.id : dk ? 'd:' + (await sha256('mepuri-board|' + dk)).slice(0, 32) : '';
+    const roles = await boardConf(env.DB, 'boardRoles', {});
+    const now = Date.now(), db = env.DB;
+    if (op === 'list') {
+      const sort = body.sort === 'new' ? 'new' : body.sort === 'done' ? 'done' : 'hot';
+      const where = sort === 'done' ? "hidden = 0 AND status = 'done'" : 'hidden = 0';
+      const order = sort === 'hot' ? '(hearts * 3 + cmts) DESC, at DESC' : 'at DESC';
+      const { results: ps } = await db.prepare(`SELECT * FROM board_posts WHERE ${where} ORDER BY ${order} LIMIT 40`).all();
+      const ids = (ps || []).map(p => p.id);
+      let cs = [], hs = [];
+      if (ids.length) {
+        const q = ids.map((_, i) => '?' + (i + 1)).join(',');
+        cs = (await db.prepare(`SELECT * FROM board_cmts WHERE hidden = 0 AND pid IN (${q}) ORDER BY at ASC LIMIT 400`).bind(...ids).all()).results || [];
+        if (me) hs = (await db.prepare('SELECT kind, id FROM board_hearts WHERE uid = ?1').bind(me.id).all()).results || [];
+      }
+      const hset = new Set(hs.map(h => h.kind + h.id));
+      const cnt = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS d FROM board_posts WHERE hidden = 0").first();
+      const left = me ? Math.max(0, BOARD_POST_DAY - ((await db.prepare('SELECT n FROM api_rate WHERE k = ?1').bind(`bp:${me.id}:86400:${Math.floor((Math.floor(now / 1000) + 9 * 3600) / 86400)}`).first()) || { n: 0 }).n) : 0;
+      const myNm = who ? await boardName(who) : '';
+      const ro = me ? boardRole(roles, me.id) : null;
+      return json({
+        posts: (ps || []).map(p => ({ ...boardOut(p, roles, me && me.id, p.who === who), hearted: hset.has('p' + p.id),
+          comments: cs.filter(c => c.pid === p.id).slice(-30).map(c => ({ ...boardOut(c, roles, me && me.id, c.who === who), hearted: hset.has('c' + c.id) })) })),
+        total: (cnt && cnt.n) || 0, done: (cnt && cnt.d) || 0, left, max: BOARD_POST_DAY, cmtSec: BOARD_CMT_SEC,
+        me: { login: !!me, nm: ro && ro.n ? ro.n : myNm, role: ro ? ro.r : '' }, ts: me ? '' : (env.TURNSTILE_SITE || ''),
+      }, 200, noStore());
+    }
+    if (!who) throw new HttpError(400, 'DEVICE', '이 브라우저에서는 쓸 수 없어요 (사이트 저장 공간을 못 써요). 로그인해 주세요');
+    const kind = body.kind === 'c' ? 'c' : 'p', id = Math.floor(Number(body.id)) || 0, tbl = kind === 'c' ? 'board_cmts' : 'board_posts';
+    if (op === 'heart') {
+      if (!me) throw new HttpError(401, 'LOGIN', '하트는 로그인하면 누를 수 있어요');
+      const row = await db.prepare(`SELECT id FROM ${tbl} WHERE id = ?1 AND hidden = 0`).bind(id).first();
+      if (!row) throw new HttpError(404, 'NOT_FOUND', '지워졌거나 가려진 글이에요');
+      const ins = await db.prepare('INSERT OR IGNORE INTO board_hearts (kind, id, uid) VALUES (?1, ?2, ?3)').bind(kind, id, me.id).run();
+      const on = !!(ins.meta && ins.meta.changes);
+      if (!on) await db.prepare('DELETE FROM board_hearts WHERE kind = ?1 AND id = ?2 AND uid = ?3').bind(kind, id, me.id).run();
+      const r = await db.prepare(`UPDATE ${tbl} SET hearts = (SELECT COUNT(*) FROM board_hearts WHERE kind = ?1 AND id = ?2) WHERE id = ?2 RETURNING hearts`).bind(kind, id).first();
+      return json({ on, hearts: r ? r.hearts : 0 }, 200, noStore());
+    }
+    if (op === 'report') {
+      const reason = ['abuse', 'spam', 'privacy', 'etc'].includes(body.reason) ? body.reason : 'etc';
+      const row = await db.prepare(`SELECT who FROM ${tbl} WHERE id = ?1`).bind(id).first();
+      if (!row) throw new HttpError(404, 'NOT_FOUND', '이미 지워진 글이에요');
+      if (row.who === who) throw new HttpError(400, 'SELF', '내 글은 신고할 수 없어요');
+      await hit(db, 'brp:' + who, 86400, 30, '오늘은 신고를 너무 많이 했어요', 'RATE', true);
+      const ins = await db.prepare('INSERT OR IGNORE INTO board_reports (kind, id, who, reason, at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(kind, id, who, reason, now).run();
+      if (ins.meta && ins.meta.changes) await db.prepare(`UPDATE ${tbl} SET reps = reps + 1, hidden = CASE WHEN reps + 1 >= ?2 AND hidden = 0 THEN 1 ELSE hidden END WHERE id = ?1`).bind(id, BOARD_HIDE_AT).run();
+      return json({ ok: true }, 200, noStore());
+    }
+    if (op === 'delete') {
+      const own = await db.prepare(`SELECT id FROM ${tbl} WHERE id = ?1 AND who = ?2`).bind(id, who).first();
+      if (!own) throw new HttpError(404, 'NOT_FOUND', '이미 지워졌거나 내 글이 아니에요');
+      await boardDrop(db, kind, id);
+      return json({ ok: true }, 200, noStore());
+    }
+    await boardMuteCheck(db, who);
+    const ro = me ? boardRole(roles, me.id) : null;
+    const nm = await boardName(who);
+    if (op === 'post') {
+      if (!me) throw new HttpError(401, 'LOGIN', '글은 로그인하면 쓸 수 있어요');
+      const title = boardTxt(body.title, 60).replace(/\n/g, ' '), text = boardTxt(body.body, 1000);
+      if (title.length < 2) throw new HttpError(400, 'SHORT', '제목을 2자 이상 적어 주세요');
+      if (boardBad(title) || boardBad(text)) await boardStrike(db, who);
+      if (!ro) await hit(db, 'bp:' + me.id, 86400, BOARD_POST_DAY, `글은 하루 ${BOARD_POST_DAY}개까지 쓸 수 있어요. 내일 다시 써 주세요`, 'RATE', true);
+      const r = await db.prepare('INSERT INTO board_posts (who, uid, nm, title, body, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING *').bind(who, me.id, nm, title, text, now).first();
+      return json({ post: { ...boardOut(r, roles, me.id, true), hearted: false, comments: [] } }, 200, noStore());
+    }
+    // 댓글
+    const text = boardTxt(body.body, 300);
+    if (!text) throw new HttpError(400, 'EMPTY', '댓글을 적어 주세요');
+    const p = await db.prepare('SELECT id FROM board_posts WHERE id = ?1 AND hidden = 0').bind(Math.floor(Number(body.pid)) || 0).first();
+    if (!p) throw new HttpError(404, 'NOT_FOUND', '지워졌거나 가려진 글이에요');
+    if (!me && !(await turnstileOk(env, req, body.ts))) throw new HttpError(403, 'CHECK', '사람인지 확인하지 못했어요. 다시 해 주세요');
+    if (boardBad(text)) await boardStrike(db, who);
+    if (!ro) await hit(db, 'bc:' + who, BOARD_CMT_SEC, 1, `댓글은 ${BOARD_CMT_SEC}초에 하나씩 쓸 수 있어요`, 'RATE');
+    if (!me) await hit(db, 'bcg:' + (await guestKey(req)).slice(4), 86400, 60, '오늘은 로그인 없이 댓글을 많이 썼어요. 로그인하면 더 쓸 수 있어요', 'RATE', true);
+    const c = await db.prepare('INSERT INTO board_cmts (pid, who, uid, nm, body, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING *').bind(p.id, who, me ? me.id : null, nm, text, now).first();
+    await db.prepare('UPDATE board_posts SET cmts = cmts + 1 WHERE id = ?1').bind(p.id).run();
+    return json({ comment: { ...boardOut(c, roles, me && me.id, true), hearted: false } }, 200, noStore());
+  } catch (e) {
+    if (e instanceof HttpError) return fail(e.status, e.code, e.message, e.retry ? { ...noStore(), 'retry-after': String(e.retry) } : noStore());
+    return fail(500, 'SERVER', '서버 오류예요. 잠시 후 다시 시도해 주세요', noStore());
+  }
+}
+// 글·댓글 지우기 (글쓴이·관리자 같이 씀): 딸린 하트·신고까지 한 번에 (D1 batch = 한 묶음으로 실행)
+//  · 댓글: 그 댓글 + 하트 + 신고, 글의 댓글 수 -1   · 글: 그 글 + 하트·신고 + 댓글 전부와 댓글들의 하트·신고
+async function boardDrop(db, kind, id) {
+  if (kind === 'c') {
+    await db.batch([
+      db.prepare('UPDATE board_posts SET cmts = MAX(0, cmts - 1) WHERE id = (SELECT pid FROM board_cmts WHERE id = ?1)').bind(id),
+      db.prepare("DELETE FROM board_hearts WHERE kind = 'c' AND id = ?1").bind(id),
+      db.prepare("DELETE FROM board_reports WHERE kind = 'c' AND id = ?1").bind(id),
+      db.prepare('DELETE FROM board_cmts WHERE id = ?1').bind(id),
+    ]);
+    return;
+  }
+  await db.batch([
+    db.prepare("DELETE FROM board_hearts WHERE kind = 'c' AND id IN (SELECT id FROM board_cmts WHERE pid = ?1)").bind(id),
+    db.prepare("DELETE FROM board_reports WHERE kind = 'c' AND id IN (SELECT id FROM board_cmts WHERE pid = ?1)").bind(id),
+    db.prepare('DELETE FROM board_cmts WHERE pid = ?1').bind(id),
+    db.prepare("DELETE FROM board_hearts WHERE kind = 'p' AND id = ?1").bind(id),
+    db.prepare("DELETE FROM board_reports WHERE kind = 'p' AND id = ?1").bind(id),
+    db.prepare('DELETE FROM board_posts WHERE id = ?1').bind(id),
+  ]);
+}
+// 관리 화면: 신고 쌓인 글·가려진 글 + 처리
+async function boardAdmin(db, body) {
+  await ensureSchema(db); await ensureBoardSchema(db);
+  const act = String(body.act || 'list');
+  if (act === 'list') {
+    const { results: ps } = await db.prepare('SELECT id, nm, uid, title, body, status, hidden, hearts, cmts, reps, at FROM board_posts ORDER BY hidden DESC, reps DESC, at DESC LIMIT 200').all();
+    const { results: cs } = await db.prepare('SELECT id, pid, nm, uid, body, hidden, reps, at FROM board_cmts WHERE reps > 0 OR hidden = 1 ORDER BY reps DESC, at DESC LIMIT 200').all();
+    const { results: rs } = await db.prepare('SELECT kind, id, reason, COUNT(*) AS n FROM board_reports WHERE done = 0 GROUP BY kind, id, reason').all();
+    return { posts: ps || [], cmts: cs || [], reports: rs || [], mode: await boardConf(db, 'boardMode', 'admin'), roles: await boardConf(db, 'boardRoles', {}) };
+  }
+  const kind = body.kind === 'c' ? 'c' : 'p', id = Math.floor(Number(body.id)) || 0, tbl = kind === 'c' ? 'board_cmts' : 'board_posts';
+  if (act === 'hide' || act === 'show') {
+    await db.batch([db.prepare(`UPDATE ${tbl} SET hidden = ?2${act === 'show' ? ', reps = 0' : ''} WHERE id = ?1`).bind(id, act === 'hide' ? 1 : 0),
+      db.prepare('UPDATE board_reports SET done = 1 WHERE kind = ?1 AND id = ?2').bind(kind, id)]);
+    return { ok: true };
+  }
+  if (act === 'del') {
+    await boardDrop(db, kind, id);
+    return { ok: true };
+  }
+  if (act === 'status') {
+    const s = ['got', 'review', 'done'].includes(body.status) ? body.status : 'got';
+    await db.prepare('UPDATE board_posts SET status = ?2 WHERE id = ?1').bind(id, s).run();
+    return { ok: true };
+  }
+  if (act === 'mute') { // 글쓴이 쓰기 막기 (분, 0이면 풀기)
+    const row = await db.prepare(`SELECT who FROM ${tbl} WHERE id = ?1`).bind(id).first();
+    if (!row) throw new HttpError(404, 'NOT_FOUND', '없는 글이에요');
+    const min = Math.max(0, Math.min(43200, Math.floor(Number(body.min)) || 0));
+    await db.prepare('INSERT INTO board_mute (who, n, until) VALUES (?1, 0, ?2) ON CONFLICT(who) DO UPDATE SET until = ?2').bind(row.who, min ? Date.now() + min * 60000 : 0).run();
+    return { ok: true };
+  }
+  if (act === 'mode') { // 'off' · 'admin'(베타만) · 'all'
+    const m = ['off', 'admin', 'all'].includes(body.mode) ? body.mode : 'admin';
+    await db.prepare("INSERT INTO site_conf (k, v, updated_at) VALUES ('boardMode', ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?1, updated_at = ?2").bind(JSON.stringify(m), new Date().toISOString()).run();
+    return { ok: true, mode: m };
+  }
+  if (act === 'role') { // 이 글·댓글을 쓴 계정에 운영자 표시: r = 'dev'(주황 체크) · 'admin'(파란 체크) · ''(빼기), n = 보일 이름
+    const row = await db.prepare(`SELECT uid FROM ${tbl} WHERE id = ?1`).bind(id).first();
+    if (!row || row.uid == null) throw new HttpError(400, 'GUEST', '로그인한 사람의 글에만 붙일 수 있어요');
+    const roles = await boardConf(db, 'boardRoles', {});
+    if (body.r === 'dev' || body.r === 'admin') roles[row.uid] = { r: body.r, n: boardTxt(body.n, 20) || (body.r === 'dev' ? '메푸리 개발자' : '관리자') }; else delete roles[row.uid];
+    await db.prepare("INSERT INTO site_conf (k, v, updated_at) VALUES ('boardRoles', ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?1, updated_at = ?2").bind(JSON.stringify(roles), new Date().toISOString()).run();
+    return { ok: true, roles };
+  }
+  throw new HttpError(400, 'ACT', '모르는 처리예요');
 }
 
 // ── 공유 링크 (연말 결산) ──

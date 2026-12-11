@@ -90,6 +90,7 @@ schema.sql          데이터베이스 표 구조 (참고용, Worker가 자동�
 | `GET /api/character?name=캐릭터명` | 이름 → ocid → 월드·레벨·직업·외형 이미지 (로그인 안 했으면 손님 조회 — 응답에 `guest: { left, max }`) |
 | `GET /api/character/basic?ocid=…` | 저장해 둔 ocid로 다시 불러오기 (새로고침) |
 | `GET /api/scheduler?ocid=…` | 인게임 스케줄러(보스 완료 여부). 나중에 자동 클리어 체크용 |
+| `GET /api/events` | 메이플 진행 중 이벤트 (넥슨 공지 `notice-event` — 제목·링크·시작·끝 날짜). 누구나 · 로그인 필요 없음. 넥슨은 사이트 전체에서 3시간에 한 번만 부르고 그 사이엔 D1 `nx_cache`에 기억한 걸 돌려줘요. 넥슨이 안 되면 기억해 둔 옛 목록(`stale: true`) |
 | `GET /api/config` | 로그인 사용 가능 여부 · 손님 조회 하루 횟수(`guest`, 0이면 없음) |
 | `POST /api/auth/google` · `POST /api/auth/logout` | 구글 로그인 · 로그아웃 |
 | `GET /api/me` | 지금 로그인한 계정 |
