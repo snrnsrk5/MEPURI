@@ -11612,8 +11612,6 @@ const NTC_K={rc:['결산','gift'],gj:['공지','mega'],ev:['이벤트','cal'],up
 //   ts: 띠 칸이 좁을 때(PC에서 3칸 나란히 등) 쓰는 짧은 제목 — 없으면 t 그대로
 //   b: 펼치면 보이는 글 · a: 펼친 줄 버튼 [이름, 주소 또는 #board] · cta: 띠 버튼 [이름, 주소] (없으면 「자세히」 = 소식 창에서 펼치기)
 const NTC_POSTS=[
-  {id:'ev-sunday-261129',k:'ev',t:'썬데이 메이플 (예시)',s:'11월 29일(일) 하루',from:'2026.11.23',to:'2026.11.29',
-    b:'일요일 하루 열리는 혜택이에요. 자세한 내용은 넥슨 공지에서 확인해 주세요.\n(소식 칸 시험용 예시예요)',a:[['넥슨 이벤트 공지','https://maplestory.nexon.com/News/Event']]},
   {id:'bt-guide-261127',k:'bt',beta:1,pin:1,t:'베타 버전이에요',s:'이상한 점·바라는 점은 건의 탭에',ss:'이상한 점·바라는 점은 건의 탭에 남겨 주세요',cta:['정식 버전으로','/'],
     b:'베타는 새 기능을 먼저 써 보는 곳이에요. 지금 베타 기록은 이 기기에만 따로 저장돼요.\n이상한 점이나 바라는 점은 건의 탭에 남겨 주세요.',a:[['건의하기','#board'],['정식 버전으로','/']]}];
 const ntcD=d=>`${+d.slice(5,7)}월 ${+d.slice(8,10)}일`;
@@ -11715,7 +11713,7 @@ const hmTot=p=>p?p.c+p.l+p.m:0;
 const hmWk=()=>srRange('W',srKey('W',REAL));
 function homeView(){
   if(ui.hmOpen){ui.ntcOpen=ui.hmOpen;ui.hmOpen=null;ui.hmJump=1;if(st.fold)delete st.fold.hmN} // 다른 곳에서 「소식」 그 줄로 왔으면 소식 칸을 펼치고 그 줄을 펼쳐 보여 줌 (ntcShow)
-  hmEvLoad();hmBdLoad();const C=vis(),E=hmEvents(),_st=hmSunTick(E),V=ui.hmv||HM_V||'b'; // 피드 기본 = B1 (12.02 사용자: 시안 B 처음 판이 제일 맘에 듦) · v11.2 = ?hm=b2 · 합친 판 = ?hm=m · 비교용 ?hm=a|c|g|s|t · ?hm=9 = 예전 v9.1
+  hmEvLoad();if(BETA)hmBdLoad();const C=vis(),E=hmEvents(),_st=hmSunTick(E),V=ui.hmv||HM_V||'b'; // 피드 기본 = B1 (12.02 사용자: 시안 B 처음 판이 제일 맘에 듦) · v11.2 = ?hm=b2 · 합친 판 = ?hm=m · 비교용 ?hm=a|c|g|s|t · ?hm=9 = 예전 v9.1
   if(V==='lab')return hmViewLab(C,E); // 배치 실험 (12.10)
   if(V==='a')return hmViewA(C,E);if(V==='b')return hmViewB1(C,E);if(V==='b2')return hmViewB(C,E);if(V==='c')return hmViewC(C,E);if(V==='c2')return hmViewC2(C,E);if(V==='g')return hmViewG(C,E);if(V==='s')return hmViewS(C,E);if(V==='t')return hmViewT(C,E);if(V==='m')return hmViewM(C,E); // 피드 시안 1·2·3 (12.02)
   return `<div class="page hm9">
@@ -12086,8 +12084,7 @@ function hmAdSlides(){const C=st.chars||[],A=[],B=[];
   const cu=cur(),bs=[...new Set([...(cu?live(cu).filter(x=>BY[x.boss]&&tOf(x)==='W').map(x=>x.boss):[]),...Object.keys(BY).filter(k=>BY[k].img)])].slice(0,3);
   B.push({go:'preset',k:'보스 편집',t:'추천 프리셋으로 한 번에',d:'많이 가는 보스 조합을 골라 바로 넣어요',b:'프리셋 보기',v:`<span class="hmAd-bs">${bs.map(k=>`<img src="${BY[k].img}" alt="">`).join('')}</span>`});
   B.push({go:'stats',k:'수익 관리',t:'내가 번 돈, 그래프로 보기',d:'주·달·해마다 결정과 물욕을 모아 보여요',b:'수익 통계',v:'<svg class="hmAd-ch" viewBox="0 0 40 32" aria-hidden="true"><rect x="2" y="18" width="7" height="12" rx="2"/><rect x="12" y="11" width="7" height="19" rx="2"/><rect x="22" y="14" width="7" height="16" rx="2"/><rect x="32" y="3" width="7" height="27" rx="2" class="hi"/></svg>'});
-  const p=!HM_BD.off&&HM_BD.d&&HM_BD.d[0];
-  if(p)B.push({go:'board',k:'요즘 인기 건의',t:`「${esc(hmBdTt(p))}」`,d:`♥ ${p.hearts||0} · 공감하고 의견도 남겨 보세요`,b:'건의 보기',v:hmBdAv(p)});
+  // 12.17 사용자: 광고판에서 「요즘 인기 건의」 장은 뺌
   return [...A,...B]}
 function hmAd(){const S=hmAdSlides();if(!S.length)return '';if(HM_AD.i==null)HM_AD.i=Math.floor(Math.random()*S.length);const o=HM_AD.i%S.length;
   return `<section class="hmAd" data-n="${S.length}" aria-roledescription="carousel" aria-label="메푸리 알림판"><div class="hmAd-vp">${S.map((x,i)=>`<button type="button" class="hmAd-s${i===o?' on':''}" data-adgo="${x.go}"${i===o?'':' tabindex="-1" aria-hidden="true"'}><span class="hmAd-v hmAd-v-${x.go}">${x.v}</span><span class="hmAd-tx"><small>${x.k}</small><b>${x.t}</b><span>${x.d}</span><em>${x.b}<i aria-hidden="true">›</i></em></span></button>`).join('')}</div>
