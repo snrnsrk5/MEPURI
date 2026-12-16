@@ -16,6 +16,7 @@
  *   GET /api/character/basic?ocid=…    저장해 둔 ocid로 다시 불러오기(새로고침)
  *   GET /api/character/basic?ocid=…&date=YYYY-MM-DD   그날 기준 정보 (지난 월드 확인용)
  *   GET /api/scheduler?ocid=…          인게임 스케줄러(보스 완료 여부) 원본 그대로
+ *   GET /api/character/power?ocid=…    추천 보스용: 최근 7일 중 가장 높은 전투력(7일 내내 사냥 세팅이면 20일 전까지 보스 세팅 날 · back = 며칠 전) + 6차(HEXA) 진행도 (솔 야누스 뺌) — 손님도 (사이트 전체 손님 한도에서 셈)
  *   GET /api/events                    메이플 진행 중 이벤트 (넥슨 공지 notice-event) — 누구나 · 넥슨은 사이트 전체에서 3시간에 한 번 (D1 nx_cache에 기억) · 그림(th)은 넥슨 홈페이지 이벤트 목록에서 3시간에 한 번
  *   GET /api/look?u=외형이미지주소     넥슨 외형 이미지를 같은 주소로 전달 (사이트가 캐릭터 부분만 잘라 쓰려고)
  *
@@ -67,14 +68,17 @@
  *                           검색엔진 막기 · 미리보기(og) 제목 · 본 횟수(미리보기 봇 빼고) · 30일 지난 링크는 '없거나 기간이 지난 링크'
  *   POST /api/admin/shares       관리 화면: 숫자(살아 있는 링크·오늘 만든 수·본 횟수) + 목록(주인 이메일은 일부만)
  *   POST /api/admin/share-del    { id } 관리자가 링크 지우기
- *   POST /api/admin/share-mode   { mode } 새 링크 만들기: 'off' 멈춤 · 'admin' 관리자만(베타) · 'all' 모두 (처음엔 'admin')
+ *   POST /api/share/update       { id, data } 내 링크 데이터를 새 집계로 (결산을 다시 열 때 사이트가 부름 · 주소·옵션·기간 그대로 · 하루 60번)
+ *   POST /api/admin/share-mode   { mode } 새 링크 만들기: 'off' 멈춤 · 'admin' 관리자만(베타) · 'all' 모두 (처음 값 'all' — v0.26)
  *   POST /api/board/<list|post|comment|heart|report|delete>  건의함 (베타는 /beta/api/board/…) — 아래 boardApi 설명
  *   POST /api/admin/board            { act, … } 건의함 처리 (신고 글 가리기·되살리기·지우기·상태·쓰기 막기·열기 설정·운영자 표시)
  *   POST /api/admin/conf             { k, v } 사이트 설정 저장 (v가 null이면 지워서 기본값으로)
  *                                    k='tiers'  물욕 등급 기준 { black, red, dia, gold, silver, bronze } (억 이상)
  *                                    k='lootOn' 보스·난이도마다 물욕 기록 창에 기본으로 켜 둘 템 { '보스이름|난이도': [템…] }
- *                                    k='crystal' 결정석 가격표·출시일·안내 { tables:[{from:{D,W,M},price}], open, notice } — 사이트는 없으면 페이지 안 기본 표
+ *                                    k='lootAdd' 보스·난이도마다 관리 화면에서 추가한 템 { '보스이름|난이도': [[템, 아이콘 data URI?]…] } (12.17)
+ *                                    k='crystal' 결정 가격표·출시일·안내 { tables:[{from:{D,W,M},price}], open, notice } — 사이트는 없으면 페이지 안 기본 표
  *                                    k='marks'   그래프 점선 { auto:{날짜:{t,off}}, add:[{d,t}] } — 가격표 적용일 점선의 이름·숨김 + 직접 넣은 점선
+ *                                    k='ad'      피드 광고 자리 { on, pin, label, title, sub, img, url, until } — 유저가 신청한 광고 (12.13 · 구글 광고 아님)
  *                                    → GET /api/loot-prices 응답의 conf로 사이트에 전달
  *   POST /api/admin/stats            { days: 7|30|90|365 } 방문 통계 — DAU·WAU·MAU·리텐션·유지/이탈·사용 시간·기기·유입·화면/기능·사람 기준 (visit-stats.js)
  *
@@ -91,7 +95,7 @@ const NEXON = 'https://open.api.nexon.com/maplestory/v1/';
 
 // 같은 요청을 잠깐 기억해서 호출 한도를 아낌 (초 단위)
 // ※ Cache API는 workers.dev 주소에선 저장이 안 되고, 내 도메인을 연결하면 동작함. 안 돼도 조회는 정상.
-const TTL = { id: 60 * 60 * 24, basic: 60 * 10, scheduler: 60 * 5 };
+const TTL = { id: 60 * 60 * 24, basic: 60 * 10, scheduler: 60 * 5, past: 60 * 60 * 24 * 7 }; // past = 지난 날짜 정보(안 바뀜)
 
 // 베타 화면 (관리자만): Wrangler가 .html을 글자(Text)로 묶어 넣음 — 사이트 파일(public)이 아니라서 /beta 입구를 거치지 않고는 못 받음
 import BETA_HTML from './beta/index.html';
@@ -104,7 +108,9 @@ export default {
 
     // 베타(관리자만): 쿠키를 확인하고 public/beta 파일을 보여 줌. 없으면 정식 사이트로
     if (url.pathname === '/beta' || url.pathname.startsWith('/beta/')) return beta(req, env, url, ctx);
-    // 공유 링크 보기 화면 (/r/<id>). public/r/의 화면 파일(view.*.js·css)은 Worker 전에 사이트 파일로 나감
+    // Cloudflare는 정적 파일을 먼저 찾지만 로컬 서버에서는 이 함수가 먼저 실행된다.
+    if (url.pathname.startsWith('/r/a/') && env.ASSETS) return env.ASSETS.fetch(req);
+    // 공유 링크 보기 화면 (/r/<id>)
     if (url.pathname.startsWith('/r/')) return shareView(req, env, ctx, url);
     // /api/ 가 아닌 주소는 사이트 파일(public 폴더)로 넘김
     if (!url.pathname.startsWith('/api/')) {
@@ -141,7 +147,7 @@ export default {
     if (url.pathname === '/api/stat') return statBeacon(req, env, ctx, url);
     // 공유 링크 만들기·목록·지우기 (같은 사이트에서만, POST)
     if (url.pathname.startsWith('/api/share/')) return shareApi(req, env, ctx, url, false);
-    // 건의함 (글·댓글·하트·신고, 같은 사이트에서만, POST). 처음엔 베타에서만 열림 (site_conf boardMode)
+    // 건의함 (글·댓글·하트·신고, 같은 사이트에서만, POST). v0.26부터 정식에서도 열림 (site_conf boardMode)
     if (url.pathname.startsWith('/api/board/')) return boardApi(req, env, ctx, url, false);
     // 메이플 진행 중 이벤트 (넥슨 공지 API) — 누구나, 로그인 필요 없음. 넥슨은 3시간에 한 번만 부르고 그 사이엔 D1에 기억한 것 (11.30 · 홈 「이번 주 일정」)
     if (url.pathname === '/api/events') {
@@ -226,6 +232,27 @@ export default {
         return json(slim(ocid, basic), 200, cors);
       }
 
+      // 추천 보스용 (12.14): 넥슨 전투력은 지금 낀 세팅 기준이라 날마다 사냥·보스 세팅을 바꾸면 낮게 나옴 → 최근 7일 중 가장 높은 값
+      // 12.15: 7일 내내 사냥 세팅처럼 보이면(가장 높은 날도 드롭률 100%↑) 20일 전까지 하루씩 거꾸로 — 드롭률이 60%p 이상 낮고 전투력이 더 높은 첫 날(보스 세팅 날)
+      //        (보스를 2~3주에 한 번 도는 캐릭터 · 고스펙은 보스 세팅이어도 드롭 100%↑일 수 있어 「드롭 높은 날 빼기」가 아니라 「확 낮은 날 찾기」)
+      if (url.pathname === '/api/character/power') {
+        const ocid = url.searchParams.get('ocid');
+        if (!ocid || !/^[0-9a-f]{16,64}$/i.test(ocid)) return fail(400, 'OPENAPI00003', 'ocid가 필요해요', cors);
+        const statOf = st => { const f = (st && st.final_stat) || [], g = n => { const v = f.find(x => x.stat_name === n); return v ? +v.stat_value || 0 : 0; }; return { cp: Math.round(g('전투력')), drop: g('아이템 드롭률') }; };
+        const kst = new Date(Date.now() + 9 * 3600e3);
+        const dayAt = async i => { // i일 전 (지난 날짜는 안 바뀌어서 7일 기억) · 없는 날(만들기 전 등)은 null
+          const d = new Date(kst.getTime() - i * 864e5).toISOString().slice(0, 10);
+          try { return statOf(await nexon(env, ctx, 'character/stat', { ocid, date: d }, TTL.past, charge)); } catch (e) { if (!(e instanceof NexonError) || e.status >= 500) throw e; return null; }
+        };
+        const now = statOf(await nexon(env, ctx, 'character/stat', { ocid }, TTL.basic, charge));
+        const days = [now];
+        for (let i = 1; i <= 6; i++) { const s = await dayAt(i); if (s) days.push(s); }
+        let best = days.reduce((a, b) => (b.cp > a.cp ? b : a)), back = 0;
+        if (best.drop >= 100) for (let i = 7; i <= 20; i++) { const s = await dayAt(i); if (s && s.cp > best.cp && s.drop <= best.drop - 60) { best = s; back = i; break; } }
+        const hx = await nexon(env, ctx, 'character/hexamatrix', { ocid }, TTL.basic, charge);
+        return json({ ocid, cp: best.cp, cpNow: now.cp, days: days.filter(x => x.cp > 0).length, back, hexa: hexaProg(hx), at: Date.now() }, 200, cors);
+      }
+
       if (url.pathname === '/api/scheduler') {
         const ocid = url.searchParams.get('ocid');
         if (!ocid) return fail(400, 'OPENAPI00003', 'ocid가 필요해요', cors);
@@ -282,6 +309,30 @@ async function nexon(env, ctx, path, params, ttl, charge) {
     })));
   }
   return body;
+}
+
+// 6차(HEXA) 진행도 = 솔 에르다 조각을 얼마나 썼나 ÷ 45,185 (솔 야누스 뺌 — 헥사환산과 상관없음) · 환산주스탯 막대와 같은 셈 (12.14 넥슨 API로 43명 중 33명 한 조각도 안 틀림)
+// 레벨마다 드는 조각 (i = i레벨 → i+1레벨) — 나무위키 「HEXA 매트릭스」 표 · 솔 야누스(공용) 열은 사용자 표와 같음
+const HEXA_FRAG = {
+  S: [100,30,35,40,45,50,55,60,65,200,80,90,100,110,120,130,140,150,160,350,170,180,190,200,210,220,230,240,250,500], // 스킬 코어
+  S3: [140,21,26,30,34,38,43,47,51,142,62,69,77,83,91,98,105,112,120,252,128,136,145,152,161,168,177,184,193,357], // 셋째 스킬 코어
+  M: [50,15,18,20,23,25,28,30,33,100,40,45,50,55,60,65,70,75,80,175,85,90,95,100,105,110,115,120,125,250], // 마스터리
+  E: [75,23,27,30,34,38,42,45,49,150,60,68,75,83,90,98,105,113,120,263,128,135,143,150,158,165,173,180,188,375], // 강화
+  C: [125,38,44,50,57,63,69,75,82,300,110,124,138,152,165,179,193,207,220,525,234,248,262,275,289,303,317,330,344,750], // 공용 (솔 헤카테)
+  J: [90,25,30,35,40,45,50,55,60,180,73,81,90,98,107,115,124,132,141,315,151,160,170,179,189,198,208,217,227,450], // 직업 공용 (○○ VI)
+};
+const HEXA_ALL = 45185;
+function hexaProg(h) {
+  const L = (h && h.character_hexa_core_equipment) || [], up = (k, lv) => HEXA_FRAG[k].slice(0, Math.max(0, Math.min(30, +lv || 0))).reduce((a, b) => a + b, 0);
+  let s = 0, sk = 0;
+  for (const c of L) {
+    const t = c.hexa_core_type, lv = c.hexa_core_level;
+    if (t === '스킬 코어') { s += sk === 2 ? up('S3', lv) : up('S', lv) - (sk === 1 && lv > 0 ? 100 : 0); sk++; } // 둘째 = 오리진 (1레벨은 6차 전직 때 무료)
+    else if (t === '마스터리 코어') s += up('M', lv);
+    else if (t === '강화 코어') s += up('E', lv);
+    else if (t === '공용 코어' && c.hexa_core_name !== '솔 야누스') s += up(c.hexa_core_name === '솔 헤카테' ? 'C' : 'J', lv);
+  }
+  return Math.round(Math.min(1, s / HEXA_ALL) * 10000) / 10000;
 }
 
 // 사이트에 필요한 값만 추려서 돌려줌
@@ -492,7 +543,7 @@ async function account(req, env, url) {
 }
 
 // ── 캐릭터 조회 지키기: 구글 로그인 + 남발 방지 ──
-const NEXON_PATHS = ['/api/character', '/api/character/basic', '/api/scheduler'];
+const NEXON_PATHS = ['/api/character', '/api/character/basic', '/api/scheduler', '/api/character/power'];
 async function guardNexon(req, env, needLogin, path) {
   if (!env.DB) { if (needLogin) throw new HttpError(503, 'NO_AUTH', '로그인 기능이 아직 설정되지 않아서 조회할 수 없어요'); return; }
   await ensureRateSchema(env.DB);
@@ -505,7 +556,7 @@ async function guardNexon(req, env, needLogin, path) {
   await ensureSchema(env.DB);
   const me = await sessionUser(req, env);
   if (!me) {
-    if (path === '/api/character' && guestDay(env) > 0) return { guest: true }; // 이름으로 찾기만 손님 허용
+    if ((path === '/api/character' || path === '/api/character/power') && guestDay(env) > 0) return { guest: true }; // 이름으로 찾기 · 추천용 전투력만 손님 허용
     throw new HttpError(401, 'LOGIN', '구글 계정으로 로그인해야 캐릭터를 조회할 수 있어요');
   }
   return me;
@@ -562,7 +613,7 @@ async function mapleEventsRaw(env) {
   const now = Math.floor(Date.now() / 1000);
   const row = await db.prepare('SELECT v, at FROM nx_cache WHERE k = ?1').bind('notice-event').first();
   let old = null; if (row) { try { old = JSON.parse(row.v); } catch { old = null; } }
-  if (old && now - row.at < (evSunWait(now, old) ? EV_SUN_SEC : EV_SEC)) return { at: row.at, events: old };
+  if (old && row.at <= now + 60 && now - row.at < (evSunWait(now, old) ? EV_SUN_SEC : EV_SEC)) return { at: row.at, events: old }; // 시각이 미래로 적힌 기억(시험용 넣은 값 등)은 지난 걸로 봄
   try {
     if (!env.NEXON_API_KEY) throw new Error('NO_KEY');
     const site = parseInt(env.RATE_SITE_DAY, 10); // 사이트 전체 하루 한도를 넣었으면 같이 셈 (하루 8번쯤)
@@ -575,9 +626,33 @@ async function mapleEventsRaw(env) {
     await db.prepare('INSERT INTO nx_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind('notice-event', JSON.stringify(list), now).run();
     return { at: now, events: list };
   } catch (e) {
+    // 12.13: 넥슨 API가 안 되면(키 없음 = 로컬 개발 · 한도 · 점검) 홈페이지 이벤트 목록(/News/Event)으로 대신 — 제목·기간·그림이 다 있음
+    if (!(e instanceof HttpError && e.status === 429)) {
+      const page = await eventsFromPage().catch(() => null);
+      if (page) { await db.prepare('INSERT INTO nx_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind('notice-event', JSON.stringify(page), now).run(); return { at: now, events: page, src: 'page' }; }
+    }
     if (old) return { at: row.at, events: old, stale: true };
     throw e instanceof HttpError ? e : new HttpError(502, 'EVENTS', '이벤트 일정을 불러오지 못했어요');
   }
+}
+// 홈페이지 이벤트 목록 → API와 같은 모양 {t,u,d,s,e,th} (기간 글 「2026.12.13 (일) ~ 2026.12.13 (일) 오후 11시59분」 · 시작 시각은 안 적혀 있어 00:00으로)
+function parseEventList(html) {
+  const out = [], re = /<a href="\/News\/Event\/(\d+)"><img src="([^"]+)"[^>]*><\/a>\s*<dl>\s*<dt><a href="\/News\/Event\/\d+">([^<]*)<\/a><\/dt>\s*<dd><a[^>]*>([^<]*)<\/a><\/dd>/g;
+  const dt = (s, end) => { const m = /(\d{4})\.(\d{2})\.(\d{2})/.exec(s || ''); if (!m) return ''; let h = end ? 23 : 0, mi = end ? 59 : 0;
+    const t = /(오전|오후)\s*(\d{1,2})시(?:\s*(\d{1,2})분)?/.exec(s || ''); if (t) { h = (+t[2] % 12) + (t[1] === '오후' ? 12 : 0); mi = t[3] ? +t[3] : 0; }
+    return `${m[1]}-${m[2]}-${m[3]}T${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}+09:00`; };
+  const un = s => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  let m; while ((m = re.exec(html)) && out.length < 30) {
+    const [a, b] = un(m[4]).split('~'), s = dt(a, false), e = dt(b || a, true); if (!s || !e) continue;
+    out.push({ t: un(m[3]).slice(0, 120), u: evUrl('https://maplestory.nexon.com/News/Event/' + m[1]), d: s, s, e, th: evUrl(un(m[2])) });
+  }
+  return out;
+}
+async function eventsFromPage() {
+  const res = await fetch(EV_PAGE, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) return null;
+  const list = parseEventList((await res.text()).slice(0, 1000000));
+  return list.length >= 2 ? list : null; // 홈페이지 모양이 바뀌어 거의 못 읽으면 안 씀
 }
 // 이벤트 그림 (12.06 · 넥슨 API엔 그림이 없음): 넥슨 홈페이지 이벤트 목록(/News/Event · robots.txt가 안 막음)을 읽어 그림 주소만 뽑아 붙임
 //  · 평소 3시간에 한 번 · 6시간 안에 새로 올라온 이벤트인데 그림이 없으면 10분 뒤 다시(금요일 10시 썬데이 공지 등) · 못 읽었으면 30분 뒤 다시
@@ -667,7 +742,7 @@ async function lootPrices(req, env, url, cors) {
   const origin = req.headers.get('Origin');
   if (origin && origin !== url.origin) throw new HttpError(403, 'ORIGIN', '다른 사이트에서는 요청할 수 없어요');
 
-  const body = await readJson(req, p === '/api/admin/conf' ? 160 * 1024 : 64 * 1024); // 결정석 가격표는 표가 쌓이면 커져서 넉넉히 (안에서 다시 12만 자로 막음)
+  const body = await readJson(req, p === '/api/admin/conf' ? 160 * 1024 : 64 * 1024); // 결정 가격표는 표가 쌓이면 커져서 넉넉히 (안에서 다시 12만 자로 막음)
   if (p === '/api/admin/logout') return json({ ok: true }, 200, { ...noStore(), 'set-cookie': adminCookie('', 0) });
   const viaCookie = await adminCookieOk(req, env);
   if (!viaCookie && !body.password) throw new HttpError(401, 'LOGIN', '다시 로그인해 주세요 (관리 쿠키가 없거나 30분이 지났어요)'); // 틀린 횟수에 안 셈
@@ -687,7 +762,7 @@ async function lootPrices(req, env, url, cors) {
     const k = String(body.k || '');
     if (!CONF_KEYS.includes(k)) throw new HttpError(400, 'CONF', '없는 설정이에요');
     if (body.v === null) { await env.DB.prepare('DELETE FROM site_conf WHERE k = ?1').bind(k).run(); await bumpVer(env.DB); return json({ ok: true, k, reset: true }, 200, { ...noStore(), ...keep }); }
-    const v = k === 'tiers' ? confTiers(body.v) : k === 'crystal' ? confCrystal(body.v) : k === 'marks' ? confMarks(body.v) : k === 'presets' ? confPresets(body.v) : confLootOn(body.v);
+    const v = k === 'tiers' ? confTiers(body.v) : k === 'crystal' ? confCrystal(body.v) : k === 'marks' ? confMarks(body.v) : k === 'presets' ? confPresets(body.v) : k === 'ad' ? confAd(body.v) : k === 'lootAdd' ? confLootAdd(body.v) : confLootOn(body.v);
     await env.DB.prepare('INSERT INTO site_conf (k, v, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, updated_at = ?3')
       .bind(k, JSON.stringify(v), new Date().toISOString()).run();
     await bumpVer(env.DB);
@@ -795,7 +870,19 @@ async function bumpVer(db) {
 // 사이트 설정 (관리 화면)
 //   tiers  : 물욕 등급 기준 { black, red, dia, gold, silver, bronze } 억 이상 — 위 등급일수록 커야 함
 //   lootOn : 보스·난이도마다 물욕 기록 창에 기본으로 켜 둘 템 { '보스이름|난이도': [템이름…] } — 적은 칸만 바뀌고 나머지는 페이지 기본값
-const CONF_KEYS = ['tiers', 'lootOn', 'crystal', 'marks', 'presets'], TIER_KEYS = ['black', 'red', 'dia', 'gold', 'silver', 'bronze'];
+// 피드 광고 자리 (12.13): 글은 짧게 자르고, 그림·링크는 https 주소만
+function confAd(v) {
+  const bad = m => new HttpError(400, 'AD', m);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('광고 설정이 이상해요');
+  const txt = (s, n) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '').slice(0, n);
+  const url = s => { if (!s) return ''; try { const u = new URL(String(s)); return u.protocol === 'https:' && String(s).length <= 500 ? u.toString() : ''; } catch { return ''; } };
+  const out = { on: !!v.on, pin: !!v.pin, label: txt(v.label, 20), title: txt(v.title, 40), sub: txt(v.sub, 70), img: url(v.img), url: url(v.url), until: /^\d{4}\.\d\d\.\d\d$/.test(String(v.until || '')) ? String(v.until) : '' };
+  if (out.on && !out.title) throw bad('광고 제목을 적어 주세요');
+  if (v.url && !out.url) throw bad('링크는 https:// 주소만 돼요');
+  if (v.img && !out.img) throw bad('그림은 https:// 주소만 돼요');
+  return out;
+}
+const CONF_KEYS = ['tiers', 'lootOn', 'lootAdd', 'crystal', 'marks', 'presets', 'ad'], TIER_KEYS = ['black', 'red', 'dia', 'gold', 'silver', 'bronze'];
 function confTiers(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'TIERS', '등급 기준이 이상해요');
   const out = {}; let prev = Infinity;
@@ -807,13 +894,13 @@ function confTiers(v) {
   }
   return out;
 }
-// 결정석 가격표 { tables:[{ from:{D,W,M}, price:{보스:{난이도:메소|null}} }], open:{'보스' 또는 '보스|난이도': 날짜}, notice:{id,text} }
+// 결정 가격표 { tables:[{ from:{D,W,M}, price:{보스:{난이도:메소|null}} }], open:{'보스' 또는 '보스|난이도': 날짜}, notice:{id,text} }
 //  가격표는 적용일(일간·주간 W 기준) 순서대로, 메소는 0 ~ 1000억 정수 또는 null(가격 미정)
 const DIFFS = ['easy', 'normal', 'hard', 'chaos', 'extreme'];
 function confCrystal(v) {
   const bad = m => new HttpError(400, 'CRYSTAL', m);
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('결정석 가격 설정이 이상해요');
-  if (JSON.stringify(v).length > 120000) throw bad('결정석 가격 설정이 너무 커요');
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('결정 가격 설정이 이상해요');
+  if (JSON.stringify(v).length > 120000) throw bad('결정 가격 설정이 너무 커요');
   const day = d => typeof d === 'string' && d !== ALL_DAY && validDay(d);
   if (!Array.isArray(v.tables) || !v.tables.length || v.tables.length > 60) throw bad('가격표가 없거나 너무 많아요');
   const tables = []; let prev = null;
@@ -873,6 +960,7 @@ function confPresets(v) {
     const o = { id, name, desc, slots: toks.join(' ') };
     if (p.icon != null && p.icon !== '') { if (typeof p.icon !== 'string' || !boss.includes(p.icon)) throw bad(`'${name}' 대표 그림은 목록에 있는 보스여야 해요`); o.icon = p.icon; }
     if (p.hide === true) o.hide = true;
+    if (p.hx != null && p.hx !== '') { const n = Math.round(+p.hx); if (!(n >= 0 && n <= 300000)) throw bad(`'${name}' 추천 헥환은 0 ~ 30만 사이로 적어 주세요`); o.hx = n; } // 12.14 이 헥환부터 「전투력에 맞게 고르기」가 이 프리셋을 추천
     return o;
   });
   return { list };
@@ -902,6 +990,30 @@ function confMarks(v) {
     add.sort((a, b) => (a.d < b.d ? -1 : 1));
   }
   return { auto, add };
+}
+// 12.17: 관리 화면에서 보스·난이도마다 템 추가 (새 보스·새 템을 코드 없이 — 예: 힐데 익스트림 프리아로이드). 아이콘은 작은 그림만
+const LOOT_ICON_RE = /^data:image\/(png|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+function confLootAdd(v) {
+  const bad = m => new HttpError(400, 'LOOT_ADD', m);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('추가한 템 설정이 이상해요');
+  const cells = Object.entries(v); if (cells.length > 300) throw bad('칸이 너무 많아요');
+  const out = {}; let size = 0;
+  for (const [k, list] of cells) {
+    const key = String(k).trim();
+    if (!/^[^|]{1,40}\|(easy|normal|hard|chaos|extreme)$/.test(key) || !Array.isArray(list) || list.length > 20) throw bad('추가한 템 설정이 이상해요: ' + key.slice(0, 20));
+    const items = [];
+    for (const x of list) {
+      if (!Array.isArray(x)) throw bad('추가한 템 모양이 이상해요');
+      const n = String(x[0] == null ? '' : x[0]).replace(/\s+/g, ' ').trim(), ic = typeof x[1] === 'string' ? x[1] : '';
+      if (!n || n.length > 60) throw bad('템 이름은 60자까지예요');
+      if (ic && (ic.length > 20000 || !LOOT_ICON_RE.test(ic))) throw bad(n.slice(0, 20) + ' 아이콘은 작은 PNG·WEBP·GIF만 돼요');
+      if (!items.some(y => y[0] === n)) items.push(ic ? [n, ic] : [n]);
+      size += n.length + ic.length;
+    }
+    if (items.length) out[key] = items;
+  }
+  if (size > 400000) throw bad('추가한 템 아이콘이 너무 많아요');
+  return out;
 }
 function confLootOn(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'LOOT_ON', '기본 물욕템 설정이 이상해요');
@@ -987,12 +1099,12 @@ async function beta(req, env, url, ctx) {
 }
 
 // ── 건의함 (11.22) ──
-// 글: 로그인한 사람만 (하루 3개) · 댓글: 누구나 (같은 사람 20초에 1개, 비회원은 Turnstile 키가 있으면 확인) · 하트: 로그인한 사람만
+// 글: 로그인한 사람만 (하루 3개) · 댓글: 누구나 (로그인 20초에 1개 · 비회원 1분에 1개·하루 20개, Turnstile 키가 있으면 확인) · 하트: 로그인한 사람만
 // 이름: 메이플 몬스터 + 번호 (계정마다 / 기기마다 늘 같음). 진짜 이름·이메일은 안 보여 줌. 운영자 표시는 서버만 붙임 (site_conf 'boardRoles')
 // 금칙어를 쓰면 저장 안 하고 잠깐 쓰기 금지 (10분 → 1시간 → 1일). 신고가 3명 쌓이면 자동으로 가려지고 관리 화면에서 처리
 // 신고한 사람은 글쓴이에게 안 알려짐 (신고 표에는 해시만)
-// 열기: site_conf 'boardMode' — 'off' 닫음 · 'admin' 베타에서만(처음 값) · 'all' 모두
-const BOARD_POST_DAY = 3, BOARD_CMT_SEC = 20, BOARD_HIDE_AT = 3;
+// 열기: site_conf 'boardMode' — 'off' 닫음 · 'admin' 베타에서만 · 'all' 모두(처음 값 · v0.26 정식에서 엶)
+const BOARD_POST_DAY = 3, BOARD_CMT_SEC = 20, BOARD_HIDE_AT = 3, BOARD_GUEST_SEC = 60, BOARD_GUEST_DAY = 20; // 비회원 댓글: 1분에 1개 · 하루 20개 (12.17 사용자)
 const BOARD_MON = ['주황버섯', '파란버섯', '초록버섯', '뿔버섯', '좀비버섯', '슬라임', '달팽이', '파란 달팽이', '빨간 달팽이', '스텀프', '다크 스텀프', '돼지', '리본돼지', '옥토퍼스', '이블아이', '와일드보어', '루팡', '페어리', '주니어 예티', '페페', '드레이크', '스톤골렘', '버블링', '주니어 네키', '크로코', '텍스', '쿨리 좀비', '머쉬맘', '핑크빈', '예티', '레이스', '샐리온'];
 const BOARD_BAD = ['씨발', '시발', 'ㅅㅂ', 'ㅆㅂ', '씨빨', '병신', 'ㅂㅅ', '븅신', '좆', 'ㅈ같', '개새', '새끼', '니애미', '느금', '엠창', '애미', '애비', '미친놈', '미친년', '닥쳐', '꺼져', '지랄', 'ㅈㄹ', '창녀', '걸레', '한남', '한녀', '틀딱', '장애인새', '자살해', '뒤져', '뒈져', '섹스', '야동', '보지', '자지'];
 const BOARD_AD = /(https?:\/\/|www\.|open\.kakao|오픈\s*채팅|카톡\s*아이디|텔레\s*그램|t\.me\/|\.(com|net|kr|io|gg|xyz)\b)/i;
@@ -1049,7 +1161,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
     const op = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
     if (!['list', 'post', 'comment', 'heart', 'report', 'delete'].includes(op)) throw new HttpError(404, 'NOT_FOUND', '없는 주소예요');
     await ensureSchema(env.DB); await ensureRateSchema(env.DB); await ensurePriceSchema(env.DB); await ensureBoardSchema(env.DB);
-    const mode = await boardConf(env.DB, 'boardMode', 'admin');
+    const mode = await boardConf(env.DB, 'boardMode', 'all');
     if (mode === 'off' || (mode === 'admin' && !isBeta)) throw new HttpError(403, 'BOARD_OFF', '건의함은 아직 준비 중이에요');
     const body = await readJson(req, 8 * 1024);
     const me = env.GOOGLE_CLIENT_ID ? await sessionUser(req, env) : null;
@@ -1077,7 +1189,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
       return json({
         posts: (ps || []).map(p => ({ ...boardOut(p, roles, me && me.id, p.who === who), hearted: hset.has('p' + p.id),
           comments: cs.filter(c => c.pid === p.id).slice(-30).map(c => ({ ...boardOut(c, roles, me && me.id, c.who === who), hearted: hset.has('c' + c.id) })) })),
-        total: (cnt && cnt.n) || 0, done: (cnt && cnt.d) || 0, left, max: BOARD_POST_DAY, cmtSec: BOARD_CMT_SEC,
+        total: (cnt && cnt.n) || 0, done: (cnt && cnt.d) || 0, left, max: BOARD_POST_DAY, cmtSec: me ? BOARD_CMT_SEC : BOARD_GUEST_SEC,
         me: { login: !!me, nm: ro && ro.n ? ro.n : myNm, role: ro ? ro.r : '' }, ts: me ? '' : (env.TURNSTILE_SITE || ''),
       }, 200, noStore());
     }
@@ -1128,8 +1240,9 @@ async function boardApi(req, env, ctx, url, isBeta) {
     if (!p) throw new HttpError(404, 'NOT_FOUND', '지워졌거나 가려진 글이에요');
     if (!me && !(await turnstileOk(env, req, body.ts))) throw new HttpError(403, 'CHECK', '사람인지 확인하지 못했어요. 다시 해 주세요');
     if (boardBad(text)) await boardStrike(db, who);
-    if (!ro) await hit(db, 'bc:' + who, BOARD_CMT_SEC, 1, `댓글은 ${BOARD_CMT_SEC}초에 하나씩 쓸 수 있어요`, 'RATE');
-    if (!me) await hit(db, 'bcg:' + (await guestKey(req)).slice(4), 86400, 60, '오늘은 로그인 없이 댓글을 많이 썼어요. 로그인하면 더 쓸 수 있어요', 'RATE', true);
+    const cs = me ? BOARD_CMT_SEC : BOARD_GUEST_SEC;
+    if (!ro) await hit(db, 'bc:' + who, cs, 1, me ? `댓글은 ${cs}초에 하나씩 쓸 수 있어요` : '로그인 없이 쓰는 댓글은 1분에 하나씩 쓸 수 있어요', 'RATE');
+    if (!me) await hit(db, 'bcg:' + (await guestKey(req)).slice(4), 86400, BOARD_GUEST_DAY, `로그인 없이 쓰는 댓글은 하루 ${BOARD_GUEST_DAY}개까지예요. 로그인하면 더 쓸 수 있어요`, 'RATE', true);
     const c = await db.prepare('INSERT INTO board_cmts (pid, who, uid, nm, body, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING *').bind(p.id, who, me ? me.id : null, nm, text, now).first();
     await db.prepare('UPDATE board_posts SET cmts = cmts + 1 WHERE id = ?1').bind(p.id).run();
     return json({ comment: { ...boardOut(c, roles, me && me.id, true), hearted: false } }, 200, noStore());
@@ -1167,7 +1280,7 @@ async function boardAdmin(db, body) {
     const { results: ps } = await db.prepare('SELECT id, nm, uid, title, body, status, hidden, hearts, cmts, reps, at FROM board_posts ORDER BY hidden DESC, reps DESC, at DESC LIMIT 200').all();
     const { results: cs } = await db.prepare('SELECT id, pid, nm, uid, body, hidden, reps, at FROM board_cmts WHERE reps > 0 OR hidden = 1 ORDER BY reps DESC, at DESC LIMIT 200').all();
     const { results: rs } = await db.prepare('SELECT kind, id, reason, COUNT(*) AS n FROM board_reports WHERE done = 0 GROUP BY kind, id, reason').all();
-    return { posts: ps || [], cmts: cs || [], reports: rs || [], mode: await boardConf(db, 'boardMode', 'admin'), roles: await boardConf(db, 'boardRoles', {}) };
+    return { posts: ps || [], cmts: cs || [], reports: rs || [], mode: await boardConf(db, 'boardMode', 'all'), roles: await boardConf(db, 'boardRoles', {}) };
   }
   const kind = body.kind === 'c' ? 'c' : 'p', id = Math.floor(Number(body.id)) || 0, tbl = kind === 'c' ? 'board_cmts' : 'board_posts';
   if (act === 'hide' || act === 'show') {
@@ -1216,17 +1329,18 @@ const SHARE_ID = /^[A-Za-z0-9]{10}$/, SHARE_MODES = ['off', 'admin', 'all'];
 // 링크 보기 화면 파일 (public/r/) — build_view.py가 만든 파일 이름(내용 해시)으로 바꿔 넣음
 // 링크 미리보기 작은 그림 (정사각 600×600, 연도별) — build_view.py가 만든 파일 이름으로 바꿔 넣음. 없는 해는 사이트 그림(og.png)
 const SHARE_OG = { 2025: '/r/a/og2025.196aeccbe9.jpg', 2026: '/r/a/og2026.fccda8118b.jpg', 2027: '/r/a/og2027.5cc5e51301.jpg', 2028: '/r/a/og2028.1894725dc9.jpg' };
-const SHARE_VIEW = { js: '/r/a/view.f91f40d13b.js', css: '/r/a/view.f698eb08c0.css' };
+const SHARE_VIEW = { js: '/r/a/view.a5c51e0bef.js', css: '/r/a/view.f698eb08c0.css' };
+const SHARE_RECAP = '/r/a/recap.4e31272c02.js';
 // 본 횟수에서 빼는 것: 링크 미리보기·검색 봇 (카톡·디스코드·슬랙·트위터·텔레그램·페이스북…)
 const SHARE_BOT = /bot|crawl|spider|slurp|facebookexternalhit|kakaotalk-scrap|kakaostory-og|whatsapp|skypeuripreview|embedly|headless|lighthouse|curl|wget|python|axios|node-fetch|undici|go-http|okhttp|java\//i;
 const SHARE_LOOK = /^https:\/\/open\.api\.nexon\.com\/static\/maplestory\/character\/look\/[A-Za-z0-9._~%\/-]+(\?[A-Za-z0-9._~%=&-]*)?$/;
 const SHARE_OWN = '(user_id = ?1 OR (user_id IS NULL AND dev = ?2))'; // 지우기: 내 계정 링크 또는 이 기기 링크
 let SHARE_MODE_MEMO = null;
-async function shareMode(db) { // 'off' · 'admin'(관리자만 = 베타) · 'all'. 설정이 없으면 'admin'. 같은 서버 안에선 10초 기억
+async function shareMode(db) { // 'off' · 'admin'(관리자만 = 베타) · 'all'. 설정이 없으면 'all'(v0.26 — 12.16 정식에서 결산 엶). 같은 서버 안에선 10초 기억
   if (SHARE_MODE_MEMO && Date.now() - SHARE_MODE_MEMO.at < 10000) return SHARE_MODE_MEMO.v;
   await ensurePriceSchema(db);
   const r = await db.prepare("SELECT v FROM site_conf WHERE k = 'share'").first();
-  const v = r && SHARE_MODES.includes(r.v) ? r.v : 'admin';
+  const v = r && SHARE_MODES.includes(r.v) ? r.v : 'all';
   SHARE_MODE_MEMO = { at: Date.now(), v };
   return v;
 }
@@ -1250,6 +1364,7 @@ const SHARE_NICK = /^[\p{L}\p{N} _\-·~!?♡♥★☆^]{1,12}$/u, SHARE_FILL = /
 function shareOpts(o) {
   o = o && typeof o === 'object' ? o : {};
   const r = { nm: o.nm === 'show' ? 'show' : 'hide', lk: o.lk === 'show' ? 'show' : 'job', mt: o.mt === 'show' || o.mt === 'anon' ? o.mt : 'hide' }; // mt: 넣기 · 이름 가리기(anon) · 빼기
+  if (o.cost === 'show' || o.cost === 'hide') r.cost = o.cost;
   r.tn = ['char', 'nick', 'none'].includes(o.tn) ? o.tn : (r.nm === 'show' ? 'char' : 'none');
   if (r.tn === 'char' && r.nm !== 'show') r.tn = 'none';
   if (r.tn === 'nick') {
@@ -1296,7 +1411,22 @@ function shareTitle(v, o) {
     const c = v.cs[v.chars[0].ci];
     if (c && typeof c.n === 'string') nm = c.n.replace(/[\u0000-\u001f\u007f<>"&]/g, '').trim().slice(0, 16);
   }
-  return nm ? `${nm}님의 ${v.Y} 메푸리 연말정산` : `${v.Y} 메푸리 연말정산`;
+  const label = v.film === 7 ? '메푸리 결산' : '메푸리 연말정산';
+  return (nm ? nm + '님의 ' : '') + v.Y + ' ' + label;
+}
+// 앱의 rcPaperCaption과 같은 기준으로 채팅 미리 보기를 만든다.
+// 공유 설정을 이미 반영한 숫자만 사용한다. 이름, 아이템, 가격은 읽지 않는다.
+function shareDescription(v) {
+  const count = x => Number.isSafeInteger(x) && x > 0 && x <= 10000000 ? x : 0;
+  const fmt = x => x.toLocaleString('ko-KR');
+  const total = count(v.nK), lead = '보스 ' + fmt(total) + '마리 · ';
+  const fallback = lead + count(v.nW) + '주의 기록';
+  if (v.film !== 7) return fallback;
+  const x = v.x3 || {}, u = x.ups2?.[0];
+  if (count(u?.fp) > 1 && u.fp <= 6 && u.tp === 1 && u.from === u.to)
+    return lead + u.fp + '인에서 솔로 격파까지';
+  if (count(v.streak) >= 3 && v.streak <= 54) return lead + '주간 보스 ' + v.streak + '주 연속';
+  return fallback;
 }
 let shareSchemaReady = false;
 async function ensureShareSchema(db) {
@@ -1321,7 +1451,7 @@ async function shareApi(req, env, ctx, url, isBeta) {
     if (req.headers.get('x-mepuri') !== '1') throw new HttpError(403, 'HEADER', '잘못된 요청이에요');
     shareGuard(req);
     const op = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
-    if (!['list', 'create', 'delete'].includes(op)) throw new HttpError(404, 'NOT_FOUND', '없는 주소예요');
+    if (!['list', 'create', 'delete', 'update'].includes(op)) throw new HttpError(404, 'NOT_FOUND', '없는 주소예요');
     await ensureSchema(env.DB); await ensureRateSchema(env.DB); await ensureShareSchema(env.DB);
     const body = await readJson(req, SHARE_MAX_BODY);
     const me = env.GOOGLE_CLIENT_ID ? await sessionUser(req, env) : null;
@@ -1330,8 +1460,8 @@ async function shareApi(req, env, ctx, url, isBeta) {
     const now = Date.now(), mode = await shareMode(env.DB), can = mode === 'all' || (mode === 'admin' && isBeta);
     const own = me ? 'user_id = ?1' : 'user_id IS NULL AND dev = ?1', ownV = me ? me.id : (dev || '-'); // 목록·개수: 로그인했으면 계정 링크, 안 했으면 이 기기 링크
     if (op === 'list') {
-      const { results } = await env.DB.prepare(`SELECT id, o, title, at, exp, views FROM share_links WHERE ${own} AND exp >= ?2 ORDER BY at DESC LIMIT 20`).bind(ownV, now).all();
-      const links = (results || []).map(r => ({ id: r.id, o: shareParse(r.o), title: r.title, at: r.at, exp: r.exp, views: r.views }));
+      const { results } = await env.DB.prepare(`SELECT id, y, o, title, at, exp, views FROM share_links WHERE ${own} AND exp >= ?2 ORDER BY at DESC LIMIT 20`).bind(ownV, now).all();
+      const links = (results || []).map(r => ({ id: r.id, y: r.y, o: shareParse(r.o), title: r.title, at: r.at, exp: r.exp, views: r.views }));
       return json({ links, max: SHARE_MAX, days: SHARE_DAYS, mode, can, who: me ? 'user' : 'device' }, 200, noStore());
     }
     if (op === 'delete') {
@@ -1340,6 +1470,22 @@ async function shareApi(req, env, ctx, url, isBeta) {
       const r = await env.DB.prepare(`DELETE FROM share_links WHERE id = ?3 AND ${SHARE_OWN}`).bind(me ? me.id : -1, dev || '-', id).run();
       if (!r.meta || !r.meta.changes) throw new HttpError(404, 'NOT_FOUND', '이미 지워졌거나 내 링크가 아니에요');
       return json({ ok: true }, 200, noStore());
+    }
+    if (op === 'update') { // 12.16: 결산을 다시 열면 내 링크도 새 집계로 (보기 화면 코드는 늘 최신이라 데이터만 바꾸면 됨)
+      const id = String(body.id || '');
+      if (!SHARE_ID.test(id)) throw new HttpError(400, 'ID', '링크 주소가 이상해요');
+      if (mode === 'off') throw new HttpError(503, 'SHARE_OFF', '지금은 링크를 고칠 수 없어요');
+      const row = await env.DB.prepare(`SELECT y, o, data FROM share_links WHERE id = ?3 AND exp >= ?4 AND ${SHARE_OWN}`).bind(me ? me.id : -1, dev || '-', id, now).first();
+      if (!row) throw new HttpError(404, 'NOT_FOUND', '이미 지워졌거나 내 링크가 아니에요');
+      const data = shareClean(body.data), text = JSON.stringify(data);
+      if (data.Y !== row.y) throw new HttpError(400, 'YEAR', '다른 해 결산으로는 고칠 수 없어요');
+      if (text.length > 64 * 1024) throw new HttpError(413, 'TOO_BIG', '결산 내용이 너무 커요');
+      if (text === row.data) return json({ ok: true, same: true }, 200, noStore());
+      await hit(env.DB, 'shup:' + (me ? me.id : dev), 86400, 60, '오늘은 링크를 너무 많이 고쳤어요', 'RATE');
+      let o = shareParse(row.o); try { o = shareOpts(o); } catch { o = shareOpts({ ...o, tn: 'none' }); }
+      const title = shareTitle(data, o);
+      await env.DB.prepare('UPDATE share_links SET data = ?2, title = ?3 WHERE id = ?1').bind(id, text, title).run();
+      return json({ ok: true, title }, 200, noStore());
     }
     // 만들기
     if (mode === 'off') throw new HttpError(503, 'SHARE_OFF', '지금은 새 링크를 만들 수 없어요');
@@ -1401,8 +1547,9 @@ async function shareView(req, env, ctx, url) {
 function shareHtml(row, url) {
   const v = shareParse(row.data) || {}, n = x => (Number.isFinite(+x) ? Math.round(+x) : 0);
   // 미리보기: 디스코드 등은 작은 그림 카드(제목 · 짧은 설명 · 오른쪽 정사각 그림). 그 해 그림이 없으면 사이트 그림(가로)으로 큰 카드
-  const og = SHARE_OG[n(v.Y)], img = url.origin + (og || '/og.png'), iw = og ? 600 : 1200, ih = og ? 600 : 630, card = og ? 'summary' : 'summary_large_image';
-  const t = escH(row.title), d = escH(`보스 ${n(v.nK).toLocaleString('ko-KR')}마리 · ${n(v.nW)}주의 기록`), alt = escH(`${n(v.Y)} 메푸리 연말정산`);
+  const og = v.film === 7 && v.Y === 2026 ? '/r/a/recap2026.d2e5426bc4.jpg' : SHARE_OG[n(v.Y)];
+  const img = url.origin + (og || '/og.png'), iw = og ? 600 : 1200, ih = og ? 600 : 630, card = og ? 'summary' : 'summary_large_image';
+  const t = escH(row.title), d = escH(shareDescription(v)), alt = escH(n(v.Y) + (v.film === 7 ? ' 메푸리 결산' : ' 메푸리 연말정산'));
   // JSON을 <script type="application/json">에 안전하게: </script>·<!--·줄 구분 문자를 바꿔 씀
   const data = row.data.replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -1414,12 +1561,12 @@ function shareHtml(row, url) {
 <meta property="og:image" content="${img}"><meta property="og:image:width" content="${iw}"><meta property="og:image:height" content="${ih}"><meta property="og:image:alt" content="${alt}"><meta property="og:url" content="${url.origin}/r/${row.id}">
 <meta name="twitter:card" content="${card}"><meta name="twitter:title" content="${t}"><meta name="twitter:description" content="${d}"><meta name="twitter:image" content="${img}">
 <meta name="theme-color" content="#F68600"><link rel="icon" href="/favicon.ico">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+${v.film === 7 ? '' : `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&display=swap">
-<link rel="stylesheet" href="${SHARE_VIEW.css}">
+<link rel="stylesheet" href="${SHARE_VIEW.css}">`}
 <script id="rc-snap" type="application/json">${data}</script>
-<script src="${SHARE_VIEW.js}" defer></script>
-</head><body><noscript><p style="padding:24px;font-family:sans-serif">결산 카드를 보려면 자바스크립트를 켜 주세요. <a href="/">메푸리 열기</a></p></noscript></body></html>`;
+<script src="${v.film === 7 ? SHARE_RECAP : SHARE_VIEW.js}" defer></script>
+</head><body><noscript><p style="padding:24px;font-family:sans-serif">결산을 보려면 자바스크립트를 켜 주세요. <a href="/">메푸리 열기</a></p></noscript></body></html>`;
 }
 function shareGoneHtml() {
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">

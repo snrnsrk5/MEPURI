@@ -7,4 +7,5 @@ js='/* MEPURI 사냥 기록 판독 엔진 — 캡처에서 메소·솔 에르다
 h=hashlib.sha256(js.encode()).hexdigest()[:10];name=f'hunt.{h}.js'
 for old in glob.glob(f'{R}/hunt.*.js'):
     if os.path.basename(old)!=name:os.remove(old)
-open(f'{R}/{name}','w',encoding='utf-8').write(js);print('/assets/'+name,len(js))
+open(f'{R}/{name}','w',encoding='utf-8',newline='\n').write(js)  # 12.16 윈도우에서도 LF 그대로 (해시를 낸 내용과 같은 바이트)
+print('/assets/'+name,len(js))

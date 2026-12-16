@@ -177,7 +177,14 @@
     const core = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) core[p] = !blk[p] && !out[p] && lit[p] ? 1 : 0;
     let cs0 = comps(core, W, H, 2, true);
     cs0 = mergeStack(cs0);
-    const cs = cs0.filter(c => c.y1 - c.y0 >= 4).sort((a, b) => a.x0 - b.x0);
+    let cs = cs0.filter(c => c.y1 - c.y0 >= 4).sort((a, b) => a.x0 - b.x0);
+    { // 아이템 그림 조각 걸러내기 (12.16): 숫자는 모두 같은 밑줄에 닿고 키가 같음 — 숫자 위에 붙은 그림은 잘라내고, 밑줄에 안 닿는 덩어리는 버림
+      const DH = 8; // 숫자 속(흰·하늘) 높이 - 1 (배율 1 기준)
+      const clip = c => { if (c.y1 - c.y0 <= DH) return c; const y0 = c.y1 - DH; let x0 = 1e9, x1 = -1; for (let y = y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (core[y * W + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x) } return x1 < 0 ? c : { ...c, y0, x0, x1 } };
+      let best = null; // 밑줄 = 숫자 견본과 가장 잘 맞는 덩어리의 아래 끝
+      for (const c of cs) { const k = clip(c); if (k.x1 - k.x0 + 1 > 9 || k.y1 - k.y0 < 7) continue; const r = classItemDigit(core, blk, W, H, k); if (r.c !== '?' && (!best || r.q > best.q || (r.q === best.q && k.y1 > best.y1))) best = { q: r.q, y1: k.y1 } }
+      if (best) cs = cs.filter(c => c.y1 >= best.y1 - 1).map(clip);
+    }
     let s = '', q = 1;
     for (const c of cs) {
       const bw = c.x1 - c.x0 + 1;
@@ -185,7 +192,7 @@
       // 넓은 덩어리: 1~3번 잘라 보고 가장 잘 맞는 것
       const sub = (a0, a1) => { let y0 = 1e9, y1 = -1; for (let y = c.y0; y <= c.y1; y++) for (let x = a0; x <= a1; x++) if (core[y * W + x]) { y0 = Math.min(y0, y); y1 = Math.max(y1, y) } return y1 < 0 ? null : { x0: a0, x1: a1, y0, y1 } };
       let best = null;
-      const tryCuts = (cuts) => { const xs = [c.x0, ...cuts, c.x1 + 1]; let txt = '', e = 0; for (let i = 0; i < xs.length - 1; i++) { const b = sub(xs[i], xs[i + 1] - 1); if (!b || b.y1 - b.y0 < 4) return; const r = classItemDigit(core, blk, W, H, b); txt += r.c; e += 1 - r.q } if (!best || e < best.e) best = { txt, e, n: xs.length - 1 } };
+      const tryCuts = (cuts) => { const xs = [c.x0, ...cuts, c.x1 + 1]; let txt = '', e = 0; for (let i = 0; i < xs.length - 1; i++) { const b = sub(xs[i], xs[i + 1] - 1); if ((i === 0 || i === xs.length - 2) && (!b || b.y1 < c.y1 - 1)) { e += .5; continue } /* 12.16 밑줄에 안 닿는 끝 조각 = 숫자에 붙은 아이템 그림 → 버림 */ if (!b || b.y1 - b.y0 < 4) return; const r = classItemDigit(core, blk, W, H, b); txt += r.c; e += 1 - r.q } if (!txt) return; if (!best || e < best.e) best = { txt, e, n: xs.length - 1 } };
       for (let a1 = c.x0 + 3; a1 <= c.x1 - 2; a1++) { tryCuts([a1]); for (let a2 = a1 + 3; a2 <= c.x1 - 2; a2++) tryCuts([a1, a2]) }
       if (best) { s += best.txt; q = Math.min(q, 1 - best.e / best.n) } else { s += '?'; q = 0 }
     }
@@ -256,7 +263,8 @@
     }
     if (!coin) { coin = cands[0]; if (coin.pill && !findCoin(img)) return { err: '메소 칸을 못 찾았어요. 인벤토리 창 아래 메소 숫자가 보이게 찍어 주세요' }; meso = { err: '메소 글자를 못 읽었어요', text: '', value: null, conf: 0 } }
     const s = coin.s, sm = shrink(img, s), sc = { x0: Math.round(coin.x0 / s), y0: Math.round(coin.y0 / s), x1: Math.round(coin.x1 / s), y1: Math.round(coin.y1 / s) };
-    const fr = findFrag(sm, sc).map(f => { const r = readCountAt(img, s, f.x + T.frag.dx, f.y + T.frag.dy, T.frag.dw, T.frag.dh); return { ...f, ...r } });
+    // 숫자가 하나도 없고(1개짜리도 「1」이 보임) 그림도 덜 닮은 칸 = 인벤토리 밖 배경(보라 꽃 등) → 뺌. 진짜 칸은 e 0~12, 배경은 23~26 (12.16 사용자 원본 캡처)
+    const fr = findFrag(sm, sc).map(f => { const r = readCountAt(img, s, f.x + T.frag.dx, f.y + T.frag.dy, T.frag.dw, T.frag.dh); return { ...f, ...r } }).filter(f => !(f.e >= 16 && !(f.text || '').length));
     const fragTotal = fr.length && fr.every(f => f.value != null) ? fr.reduce((a, f) => a + f.value, 0) : (fr.length ? null : 0);
     return { scale: +s.toFixed(2), coin, meso, frags: fr, fragTotal };
   }

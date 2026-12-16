@@ -13,7 +13,7 @@
 
 ## 서버 (`worker.js` — `boardApi` · `boardAdmin`)
 - `POST /api/board/<list|post|comment|heart|report|delete>`, 베타 화면은 `/beta/api/board/…`. 헤더 `x-mepuri: 1`, 같은 사이트에서만.
-- 열기: `site_conf` `boardMode` = `'admin'`(처음 값, 베타만) · `'all'` · `'off'`.
+- 열기: `site_conf` `boardMode` = `'all'`(처음 값 — v0.26.0 12.17부터 정식에서 엶) · `'admin'`(베타만) · `'off'`. 관리 화면 건의함 탭에서 바꿈.
 - 금칙어(서버 목록 + 주소·광고 모양) → 저장 안 하고 쓰기 막기 10분 → 1시간 → 1일.
 - 비회원 댓글: 비밀값 `TURNSTILE_SECRET` + 변수 `TURNSTILE_SITE` 를 넣으면 Turnstile 확인 (없으면 건너뜀). **화면 쪽 위젯은 키 받은 뒤 붙이기.**
 - 관리: `POST /api/admin/board { act: list · hide · show · del · status · mute · mode · role }`
@@ -23,4 +23,4 @@
 ## 남은 것
 - `public/admin.html` 에 건의함 처리 화면 (지금은 서버 처리만 있음).
 - Turnstile 키 → 비회원 댓글 위젯.
-- 정식에 열 때: `boardMode 'all'` + 정식 index.html 에도 건의 탭.
+- ~~정식에 열 때~~ → v0.26.0에서 엶. 남은 것: Turnstile 키(비회원 댓글 도배 막기 — 지금은 같은 사람 20초에 1개뿐).

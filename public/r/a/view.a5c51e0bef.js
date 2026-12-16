@@ -6,7 +6,8 @@
      rcSane()이 칸마다 모양·길이·범위를 다시 확인하고, 모르는 보스·이상한 주소는 버림 (그 뒤 rcCards가 글자는 전부 esc)
    · 테마: 보는 기기 설정(라이트·다크)을 따름. 사이트 다크 규칙이 :root[data-theme="dark"]에 걸려 있어서 다크일 때만 붙임
      (라이트면 표시 없음 = color-scheme: light dark, 기기 설정 그대로. data-theme="light"는 사이트에서 '라이트를 직접 고름'(only light) 뜻이라 링크엔 안 씀)
-   · 이 화면은 서버에 아무것도 안 보냄 (connect-src 'none'), 넥슨 API도 안 부름 — 그림은 넥슨 외형 이미지 주소만 */
+   · 이 화면은 서버에 아무것도 안 보냄. 받는 건 결산 곡 파일(/assets/rc2-bgm*.mp3 · connect-src 'self')뿐, 넥슨 API도 안 부름 — 그림은 넥슨 외형 이미지 주소만
+   · 10.30부터 결산 v2(recap2.js · 막마다 도형·곡·효과음)로 그림 — rel/view2/build_view2.py (예전 판 v1 recap.js 위에 v2를 덧씌우는 건 앱과 같음) */
 'use strict';
 // 사이트 도우미 (mepuri_src.html · stats.js에서 그대로)
 const ymd=d=>d.getUTCFullYear()+'.'+String(d.getUTCMonth()+1).padStart(2,'0')+'.'+String(d.getUTCDate()).padStart(2,'0');
@@ -31,7 +32,7 @@ const JOB_IMG={"나이트로드": "/r/a/ec0184a2d0.webp", "나이트워커": "/r
 /* ===== 연말 결산 (테스트판 10.28 · 순서·문구·연출은 Fable 조언대로) =====
    수익 관리 맨 위 띠 → 한 장씩 넘기는 카드. 숫자는 전부 지금 기록으로 계산 (서버 안 씀)
    · 해 = 수익 통계 '연간'과 같은 범위(sxWYR) → '번 돈' = 연간 머리 숫자
-   · 결산은 늘 전체 기록(결정석 + 물욕): 수익 통계 '물욕 포함' 끔 같은 화면 설정과 상관없음 (사용자 10.28 "연말정산인데 전체기록으로")
+   · 결산은 늘 전체 기록(결정 + 물욕): 수익 통계 '물욕 포함' 끔 같은 화면 설정과 상관없음 (사용자 10.28 "연말정산인데 전체기록으로")
      (rcData/rcCards의 noL 갈래는 남겨 둠 — 지금은 늘 false)
    · 첫 기록 카드: 메푸리 첫 기록이 그해 안인 사람만 (= 처음 결산을 보는 사람)
    · 여는 기간: 그해 마지막 주 목요일(초기화, 2026은 12.24) ~ 다음 해 1.31. RC_TEST면 언제나 띠가 보임 → 깃에선 false
@@ -94,7 +95,7 @@ function rcData(noL){
   // 처음과 지금: 다 끝난 주만, 6주부터(3+3) · 8주부터 4+4. 첫 주가 중간부터면 뺌. 5% 넘게 는 경우만 (줄었으면 카드 없음)
   const done=series.filter(o=>sxAdd(o.w,6)<REAL);if(done.length&&d1>sxAdd(w1,1))done.shift();
   let growth=null;if(done.length>=6){const k=done.length>=8?4:3,av=a=>a.reduce((t,o)=>t+o.v,0)/a.length,F=av(done.slice(0,k)),L=av(done.slice(-k));if(F>0&&L>=F*1.05)growth={k,f:F,l:L,up:Math.round((L/F-1)*100)}}
-  // 보스 효율: 주간 보스 3번 이상, (결정석 + 그 보스 물욕) ÷ 잡은 수
+  // 보스 효율: 주간 보스 3번 이상, (결정 + 그 보스 물욕) ÷ 잡은 수
   const effM=new Map();cl.forEach(e=>{if(T(e)!=='W')return;const k=bk(e),o=effM.get(k)||{id:e.id,diff:e.diff,n:0,v:0,last:''};o.n++;o.v+=e.v||0;if(day(e)>o.last)o.last=day(e);effM.set(k,o)});
   lt.forEach(e=>{const o=effM.get(e.id+'|'+((e.sl&&e.sl.diff)||''));if(o)o.v+=e.v||0});
   const eff=[...effM.values()].filter(o=>o.n>=3&&o.v>0).map(o=>({...o,avg:o.v/o.n})).sort((a,b)=>b.avg-a.avg||(a.last<b.last?1:-1)).slice(0,3);
@@ -143,8 +144,8 @@ function rcView(R,o){o=o||{};const app=o.mode!=='share',cs=[],at=new Map(),cut=(
   const chars=R.chars.slice(0,6).map(x=>({ci:ci(x.c),v:x.v})); // 표지 얼굴 6 · 이름 3 · MVP 5
   const first=R.first?{d:R.first.d,id:R.first.id,diff:R.first.diff,ci:ci(R.first.c)}:null;
   const P=R.priciest,priciest=P?{n:P.n,price:P.price,d:P.d,id:P.id,diff:P.diff,ci:ci(P.c)}:null;
-  const mOut=!app&&o.mt!=='show'; // 링크에서 파티원 빼기 → 파티원 카드가 아예 없음 (이름·횟수 모두 안 올라감)
-  const mt=mOut?[]:R.mt.map(([n,k])=>{const e=typeof mlGet==='function'?mlGet(n):null; // (예전 '가린 파티원' an은 그리는 쪽만 남겨 둠)
+  const mOut=!app&&o.mt!=='show'&&o.mt!=='anon',mAn=!app&&o.mt==='anon'; // 11.02 이름 가리기: 이름·코디 없이 '파티원 1·2·3'과 횟수만 // 링크에서 파티원 빼기 → 파티원 카드가 아예 없음 (이름·횟수 모두 안 올라감)
+  const mt=mOut?[]:R.mt.map(([n,k],i)=>{if(mAn)return {n:'파티원 '+(i+1),k,an:1};const e=typeof mlGet==='function'?mlGet(n):null; // (예전 '가린 파티원' an은 그리는 쪽만 남겨 둠)
     return e&&e.ok?{n:app?n:cut(n,16),k,lk:{u:rcOkLook(e.u)?e.u:null,lv:+e.lv||null,j:cut(e.j,20),w:cut(e.w,12)}}:{n:app?n:cut(n,16),k}});
   const it=x=>({n:x.n,kills:x.kills,got:x.got}),dl=R.dex.slice().sort((a,b)=>(b.got>0)-(a.got>0)||b.got-a.got||b.kills-a.kills);
   const dayN={};R.dayN.forEach((n,d)=>{dayN[d]=n});
@@ -229,11 +230,11 @@ function rcCards(X,ro){if(!ro||typeof ro!=='object')ro={noL:!!ro};const V=X&&X.c
   if(!V.short&&V.eff.length){const e0=V.eff[0];add('eff','money',7000,`<div class="rc-lab"${rcA(0)}>한 번 잡을 때 제일 쏠쏠했던 보스</div>
     <div class="rc-boss1"${rcA(1)}>${rcBI(e0.id)}<div><div class="n">${esc(rcBN(e0.id))}</div><div class="m">${DKO[e0.diff]||''} · 한 번에 <b class="num">${rcE(e0.avg)}</b></div></div></div>
     <div class="rc-rank"${rcA(2)}>${V.eff.slice(1).map((b,i)=>`<div><em class="num">${i+2}</em>${rcBI(b.id)}<span>${bn(b.id,b.diff)}</span><b class="num">${rcE(b.avg)}</b></div>`).join('')}</div>
-    <div class="rc-note"${rcA(3)}>${noL||!V.loot?'결정석을':'결정석과 물욕을 더해서'} 잡은 횟수로 나눴어요 · 3번 이상 잡은 주간 보스</div>`)}
+    <div class="rc-note"${rcA(3)}>${noL||!V.loot?'결정을':'결정과 물욕을 더해서'} 잡은 횟수로 나눴어요 · 3번 이상 잡은 주간 보스</div>`)}
   // 7 올해 번 돈 (절정 1)
-  {const lab=`${V.isFirst?`${V.span.length}주 동안`:'올해'} ${noL?'결정석으로':'보스로'} 번 돈`,mx=Math.max(1,...V.series.map(o=>o.v)),N=V.series.length;
+  {const lab=`${V.isFirst?`${V.span.length}주 동안`:'올해'} ${noL?'결정으로':'보스로'} 번 돈`,mx=Math.max(1,...V.series.map(o=>o.v)),N=V.series.length;
     add('money','money',8000,`<div class="rc-lab"${rcA(0)}>${lab}</div><div class="rc-big rc-hero${V.tot>=1e12?' long':''}"${rcA(1)}>${rcBigE(V.tot)}</div>
-    ${!noL&&V.loot>0?`<div class="rc-bar"${rcA(2)}><i class="cr" style="width:${pct(V.crys,V.tot)}%"></i><i class="lt" style="width:${pct(V.loot,V.tot)}%"></i></div><div class="rc-leg"${rcA(3)}><span><i class="cr"></i>결정석 <b class="num">${rcE(V.crys)}</b></span><span><i class="lt"></i>물욕 <b class="num">${rcE(V.loot)}</b></span></div>`:''}
+    ${!noL&&V.loot>0?`<div class="rc-bar"${rcA(2)}><i class="cr" style="width:${pct(V.crys,V.tot)}%"></i><i class="lt" style="width:${pct(V.loot,V.tot)}%"></i></div><div class="rc-leg"${rcA(3)}><span><i class="cr"></i>결정 <b class="num">${rcE(V.crys)}</b></span><span><i class="lt"></i>물욕 <b class="num">${rcE(V.loot)}</b></span></div>`:''}
     ${V.short?'':`<div class="rc-kv"${rcA(4)}><div>주 평균<b class="num">${rcE(V.tot/V.span.length)}</b></div><div>제일 많이 번 주<b class="num">${md(V.best.w)} ~ ${md(sxAdd(V.best.w,6))} · ${rcE(V.best.v)}</b></div></div>`}
     <div class="rc-spark">${V.series.map((o,i)=>`<i class="${o.w===V.best.w?'on':''}" style="height:${Math.max(3,o.v/mx*100).toFixed(1)}%;--d:${Math.round(i*Math.min(60,700/N))+500}ms"></i>`).join('')}</div>
     <div class="rc-spl"${rcA(6)}><span>${md(V.span[0])} 주</span><span>주마다 번 돈</span><span>${md(V.span[V.span.length-1])} 주</span></div>`)}
@@ -304,7 +305,7 @@ function rcCards(X,ro){if(!ro||typeof ro!=='object')ro={noL:!!ro};const V=X&&X.c
     <div class="rc-say"${rcA(3)}>${say}</div><div class="rc-note"${rcA(4)}>칸 하나 = 한 주 · 진할수록 많이 번 주</div>`)}
   // 19 마무리 (넘김 없음 · 표지와 같은 얼굴로 끝) — 앱: 공유 링크 만들기 · 링크 보기: 나도 결산 보기
   {const t4=noL||!V.items?(V.topBoss[0]?['제일 많이 만난 보스',rcBN(V.topBoss[0].id)]:['만난 보스',`${V.nWall}종`]):['먹은 물욕템',`${V.items}개`];
-    const tiles=[['기록한 주',`${V.nW}주`],['잡은 보스',`${V.nK}마리`],[noL?'결정석으로 번 돈':'번 돈',rcE(V.tot)],t4];
+    const tiles=[['기록한 주',`${V.nW}주`],['잡은 보스',`${V.nK}마리`],[noL?'결정으로 번 돈':'번 돈',rcE(V.tot)],t4];
     add('end','end',0,`<div class="rc-mid rc-endt"${rcA(0)}>${V.Y}년 보스,<br>수고했어요</div><div class="rc-avs sm"${rcA(1)}>${faces(6,40)}</div>
     <div class="rc-sum">${tiles.map((t,i)=>`<div style="--j:${i}"><small>${t[0]}</small><b class="num${t[1].length>7?' long':''}">${esc(t[1])}</b></div>`).join('')}</div>
     <div class="rc-end">${noL?'내년에도 보스 잡으러 가요!':'내년에도 득템하세요!'}</div>${asof}
@@ -432,8 +433,8 @@ async function shApi(op,body){let r,j=null;
   try{j=await r.json()}catch(e){}
   if(!r.ok){const e=new Error((j&&j.error&&j.error.message)||`서버 오류예요 (${r.status})`);e.status=r.status;e.code=(j&&j.error&&j.error.name)||'';throw e}
   return j}
-const SH_OPT=[['tn','링크 이름',[['char','대표 캐릭터'],['nick','닉네임'],['none','안 넣기']]],['nm','캐릭터 이름',[['show','보이기'],['hide','가리기']]],['lk','캐릭터 모습',[['show','보이기'],['job','직업 그림']]],['mt','파티원 카드',[['show','넣기'],['hide','빼기']]]];
-const shOptTxt=o=>`이름 ${o&&o.nm==='show'?'보임':'가림'} · 모습 ${o&&o.lk==='show'?'보임':'직업 그림'} · 파티원 ${o&&o.mt==='show'?'넣음':'뺌'}`;
+const SH_OPT=[['tn','링크 이름',[['char','대표 캐릭터'],['nick','닉네임'],['none','안 넣기']]],['nm','캐릭터 이름',[['show','보이기'],['hide','가리기']]],['lk','캐릭터 모습',[['show','보이기'],['job','직업 그림']]],['mt','파티원 카드',[['show','넣기'],['anon','이름 가리기'],['hide','빼기']]]];
+const shOptTxt=o=>`이름 ${o&&o.nm==='show'?'보임':'가림'} · 모습 ${o&&o.lk==='show'?'보임':'직업 그림'} · 파티원 ${o&&o.mt==='show'?'넣음':o&&o.mt==='anon'?'이름 가림':'뺌'}`;
 const shLeft=x=>Math.max(0,Math.ceil((x.exp-Date.now())/864e5));
 // 링크 이름: 닉네임은 12자, 글자·숫자·띄어쓰기와 기호 몇 개만 (서버도 같은 규칙으로 다시 확인하고 제목을 만듦). 한글 채움 문자(빈칸처럼 보임)는 안 됨
 const SH_NICK_K='mepuri-share-nick',SH_NICK_RE=/^[\p{L}\p{N} _\-·~!?♡♥★☆^]{1,12}$/u,SH_FILL=/[\u115F\u1160\u3164\uFFA0]/;
@@ -473,7 +474,7 @@ function rcShPaint(){const S=RC&&RC.sh;if(!S)return;const V=rcView(RC.R,{mode:'s
   const sc0=S.el.querySelector('.rc-shp'),top0=sc0?sc0.scrollTop:0,ae=document.activeElement,keep=ae&&ae.matches&&ae.matches('[data-shnk]')&&S.el.contains(ae)?[ae.selectionStart,ae.selectionEnd]:null;
   S.el.innerHTML=`<div class="rc-shp"><div class="rc-shh"><b>결산 공유하기</b><button type="button" class="rc-shx" data-shx aria-label="닫기">${RC_I.x}</button></div>
     <p class="rc-shd">받은 사람은 로그인 없이 카드만 넘겨 볼 수 있어요. 링크는 ${(I&&I.days)||SH_DAYS}일 뒤 저절로 지워져요.</p>
-    <div class="rc-shpv">${rcShMini(C.find(c=>c.k==='cover'))}${RC.R.mt.length?(S.o.mt==='show'?rcShMini(C.find(c=>c.k==='mate')):'<div class="rc-mini rc-mout" aria-hidden="true"><span>파티원 카드는<br>링크에 안 들어가요</span></div>'):''}</div>
+    <div class="rc-shpv">${rcShMini(C.find(c=>c.k==='cover'))}${RC.R.mt.length?(S.o.mt!=='hide'?rcShMini(C.find(c=>c.k==='mate')):'<div class="rc-mini rc-mout" aria-hidden="true"><span>파티원 카드는<br>링크에 안 들어가요</span></div>'):''}</div>
     ${chat}
     <div class="rc-shopts">${opt}</div>
     <button type="button" class="rc-shgo" data-shgo${can?'':' disabled'}>${S.busy?'만드는 중…':'링크 만들기'}</button>${msg?`<p class="rc-shwhy${S.err?' err':''}" role="${S.err?'alert':'status'}">${esc(msg)}</p>`:''}
@@ -518,7 +519,815 @@ async function rcShClick(e){const S=RC&&RC.sh;if(!S)return;const t=e.target;
   if(b.dataset.shd){const id=b.dataset.shd;if(S.arm!==id){S.arm=id;rcShPaint();setTimeout(()=>{if(RC&&RC.sh===S&&S.arm===id){S.arm=null;rcShPaint()}},3000);return}
     S.arm=null;try{await shApi('delete',{id});if(RC&&RC.sh===S){S.list=(S.list||[]).filter(x=>x.id!==id);if(S.made&&S.made.id===id)S.made=null}}catch(x){if(RC&&RC.sh===S)S.err=x.message}
     if(RC&&RC.sh===S)rcShPaint();return}}
+/* ---------- 연말 결산 v2 — 과감한 판 (베타 · 10.29) ----------
+   되돌리기: RC_V2=false → 예전 결산 그대로. 이 파일은 예전 함수(rcCards·rcMount·rcGo·rcTick·rcCount·rcReveal·rcPause·rcClose·rcFit·rcShMini)를
+   v2로 바꿔 끼우기만 해서 예전 코드는 한 글자도 안 바뀜 (빌드에서 이 파일·recap2.css를 빼도 예전 그대로)
+   · 배경: <canvas>에 막마다 다른 도형 — 보스 = 베기 띠 · 돈 = 메소 동전 · 기록 = 잔디 칸 · 물욕 = 보석 · 사람 = 파티 동그라미 · 마무리 = 해
+     장마다 자리를 옮기고 음악 박자에 맞춰 살짝 뜀. 삼성 '어둡게 보기'는 canvas를 안 건드려서 색이 그대로
+   · 막이 바뀌면 다음 막 색 띠가 화면을 쓸고 지나감 · 큰 숫자는 슬롯처럼 굴러가다 '쾅' · 제목은 낱말마다 올라옴 · 공개·마무리에 꽃가루
+   · 소리: 곡 4개(Pixabay · 사이트 파일 /assets/rc2-bgm1~4.<해시>.mp3 — 결산을 열고 넘길 때만 받음)를 섹터마다 다른 부분으로 + 효과음(합성)
+     곡을 못 받으면 직접 만든 합성 곡으로 (넥슨 게임 음악은 영상 플랫폼 2차 창작에만 허용이라 사이트엔 못 씀) · 곡 이름은 어디에도 안 보여 줌
+     표지에서 넘기면 시작 · 오른쪽 위 버튼(또는 M 키)으로 끄기 — 이 기기에 기억(mepuri-rc-snd). 길게 누르면 먹먹해지고, 멈추면 멈춤
+   · 새 장: 맞혀 보기(제일 자주 만난 보스) · 잠재 등급 카드(레어 → 레전드리, 큐브처럼 올라감) · 잔디가 칸칸이 채워지며 소리
+   · 색: 라이트·다크·딥다크 따로. 삼성 인터넷 + 기기 다크면 라이트여도 다크 색 (삼성이 밝은 화면을 뒤집어서)
+     강제 다크 대비: 글자는 흰색·흰색 반투명·밝은 강조색(YIQ 222 이상)만, 채운 단추는 흰 글자가 읽히는 진한 칠, 테두리·그림자 대신 칠 */
+const RC_V2=true;
+let RC2_USE=RC_V2; // 시험판 단추로 예전 결산과 바꿔 볼 때만 바뀜
+// 음원 곡 (합성 곡 대신 · 값은 빌드가 넣음 — scratchpad rc2/build_beta_rc2.py, 설정 rc2/songs/bgm2.json):
+//  songs = {이름: {src, vol, bpm, qbpm, beat0, bar0, bb, key, parts:{부분: {start, loopStart, loopEnd, gain, hit, cut, xp, xs, xf, xi, then, after, thenXf, thenXi}}}} · map = {카드나 막 이름: '곡.부분'}
+//  부분의 xs·xf·xi·xp = 이 부분으로 넘어올 때만 쓰는 겹침 초(같은 곡 겹침 · 다른 곡 앞 곡 빠짐 · 새 곡 올라옴 · 쾅 앞 소리 빠짐) — 없으면 아래 기본값
+//  bpm·beat0(첫 박 위치, 초) → 도형 뜀·효과음을 곡 박자에 · qbpm → 넘김을 맞출 박 · key('Am' 등) → 효과음 음을 곡 조에 · start → 그 부분에서 처음 틀 자리(초)
+//  넘김: 같은 곡 = 다음 마디에서 한 마디 겹침(최대 2.2초) · cut 부분 = 다음 박에서 앞 소리가 xp초 동안 먹먹해지며 빠짐 · 다른 곡 = 다음 박에서 앞 곡 xf초 먹먹하게, 새 곡 xi초 올라옴
+//  then = 그 부분을 after초 틀고 다른 곡으로 (thenXf·thenXi) · 한 곡만이면 src 하나만 넣어도 됨 · 곡을 못 받으면 합성 곡으로 · 효과음은 늘 합성
+const RC2_BGM={songs:{},map:{},xf:2.6,xi:1.2,xp:.9,src:'',vol:.6,bpm:0,beat0:0,key:''};
+const rc2Song=c=>{if(!c||c.k==='cover')return '';const S=RC2_BGM.songs||{},K=Object.keys(S);if(!K.length)return RC2_BGM.src?'main':'';const M=RC2_BGM.map||{};return M[c.k]||M[c.act]||K[0]};
+const RC2_SK='mepuri-rc-snd',RC2_BPM=120,RC2_B=60000/RC2_BPM; // 한 박(ms)
+const RC2_I={
+  on:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.6L12.5 5.5v13l-4.9-4H4z" fill="currentColor" stroke="none"/><path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>',
+  off:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.6L12.5 5.5v13l-4.9-4H4z" fill="currentColor" stroke="none"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>',
+  play:'<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.8l11-7.2c.6-.4.6-1.2 0-1.6l-11-7.2C7.9 3.5 7 4 7 4.8z"/></svg>'};
+const rc2LS=()=>{try{return typeof BLS!=='undefined'&&BLS?BLS:window.localStorage}catch(e){return null}};
+const rc2SndOn=()=>{try{const s=rc2LS();return !s||s.getItem(RC2_SK)!=='0'}catch(e){return true}};
+const rc2SndSet=on=>{try{const s=rc2LS();if(s)s.setItem(RC2_SK,on?'1':'0')}catch(e){}};
 
+/* ---------- 색 ---------- */
+const rc2Hex=h=>{h=String(h).replace('#','');if(h.length===3)h=[...h].map(x=>x+x).join('');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)||0)};
+const rc2Mix=(a,b,t)=>{const A=rc2Hex(a),B=rc2Hex(b);return '#'+A.map((x,i)=>Math.round(x+(B[i]-x)*t).toString(16).padStart(2,'0')).join('')};
+const rc2Yiq=h=>{const[r,g,b]=rc2Hex(h);return (r*299+g*587+b*114)/1000};
+const rc2Lit=(c,min)=>{min=min||222;for(let t=0;t<=1.001;t+=.05){const x=rc2Mix(c,'#FFFFFF',t);if(rc2Yiq(x)>=min)return x}return '#FFFFFF'}; // 강제 다크가 안 뒤집는 밝기까지 올림
+const rc2Lum=h=>{const[r,g,b]=rc2Hex(h).map(x=>{x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)});return .2126*r+.7152*g+.0722*b};
+const rc2CR=(a,b)=>{const x=rc2Lum(a),y=rc2Lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+// 채운 단추·도장: 다크는 흰 글자가 읽히게 칠을 조금 진하게 (강제 다크도 흰 글자는 그대로 둠) · 라이트는 더 잘 읽히는 글자색
+function rc2Fill(c,m){if(m==='light')return rc2CR(c,'#FFFFFF')>=3?[c,'#FFFFFF']:[c,'#17181F'];let f=c;for(let t=0;t<.7&&rc2CR(f,'#FFFFFF')<3.2;t+=.04)f=rc2Mix(c,'#000000',t);return [f,'#FFFFFF']}
+// 막마다 [바탕, 색1, 색2, 색3, 깊은 색, 강조 글자] — 한 막은 이웃한 색만 (알록달록하지 않게)
+const RC2_PAL={
+  start:{d:['#18131C','#F68600','#FF7A5C','#FFC27A','#3D2C47','#FFD2A1'],l:['#FFF3E6','#F68600','#FF7A5C','#FFB45E','#F1D3C3','#B34A00']},
+  boss: {d:['#170F12','#FF5B47','#F68600','#FFB36B','#47202C','#FFCDB8'],l:['#FFF0EB','#F0472F','#F68600','#FFA95A','#F4D0C7','#B8301C']},
+  money:{d:['#15130B','#F2B53A','#FFE08A','#E07B1F','#3C3216','#FFE08A'],l:['#FFF7E0','#E9A21C','#F6C94E','#D9701A','#EEDDB0','#8F5A00']},
+  rec:  {d:['#0C1714','#2FBF85','#A6F2CF','#1F8D8D','#173C33','#B4F8DA'],l:['#E9F7F0','#1FA870','#5FD3A6','#178080','#C8E8DA','#0B6B48']},
+  loot: {d:['#130F20','#9B6BFF','#E36AA8','#CDB6FF','#2E2554','#E2D4FF'],l:['#F3EEFF','#8A57F5','#DD5A9C','#B49BFF','#DCD2F5','#5D33C7']},
+  ppl:  {d:['#0D1321','#4C8DFF','#66C7F4','#A9BCFF','#1F2E54','#C4E8FF'],l:['#EBF2FF','#3D7DF2','#3FB2E8','#8FA5F5','#CFDBF2','#1D55C4']},
+  end:  {d:['#18120D','#F68600','#FFC978','#FF8A65','#4A3422','#FFD9A8'],l:['#FFF4E6','#F68600','#FFB84D','#FF7A50','#F2D7BF','#B34A00']}};
+// 보스 MVP 등급 [이름, 색, 라이트 글자, 한마디] — 게임 MVP는 레드까지(블랙은 추가 보류된 등급) → 결산에선 블랙을 맨 위 '꿈의 등급'으로
+const RC2_TIER=[['없음','#8E95A2','#596170','내년엔 브론즈부터 같이 가요'],['브론즈','#C98552','#8A4C1F','시작이 반이에요'],['실버','#B6C2CE','#596775','꾸준함이 보여요'],
+  ['골드','#F2BE45','#8F6300','보스들이 이름을 외웠어요'],['다이아','#6CCDF2','#14739E','주간 보스가 긴장해요'],['레드','#F0525A','#B32028','보스 도는 게 일상이에요'],['블랙','#E6C46E','#7A5A10','더 올라갈 곳이 없어요']];
+const RC2_CROWN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.2 8.4l4.6 3.7L12 5l4.2 7.1 4.6-3.7-1.9 10.1H5.1z" fill="currentColor"/></svg>';
+// 점수 = 55×기록한 주 비율 + 25×최장 연속 비율 + 20×주당 보스(30마리면 만점) → 없음(18 미만)·브론즈·실버·골드·다이아·레드·블랙(92 이상)
+// 짧게 기록했으면 위 등급은 막음: 블랙 40주 · 레드 26주 · 다이아 13주 이상
+function rc2TierOf(V){const N=Math.max(1,V.span.length),cov=Math.min(1,V.nW/N),stk=Math.min(1,V.streak/N),kpw=Math.min(1,V.nK/N/30),sc=Math.round(55*cov+25*stk+20*kpw);
+  const cap=V.nW>=40?6:V.nW>=26?5:V.nW>=13?4:3;return {t:Math.min(cap,[18,34,50,66,80,92].filter(x=>sc>=x).length),sc}}
+// 등급 색: --tc 왕관·테두리 · --tl 등급 글자 (다크는 강제 다크가 안 뒤집는 밝기까지)
+const rc2TierVar=(t,pm)=>{const T=RC2_TIER[t]||RC2_TIER[0];return `--tc:${T[1]};--tl:${pm==='light'?T[2]:rc2Lit(T[1])}`};
+function rc2TierPal(t){const T=RC2_TIER[t]||RC2_TIER[0],c=T[1],k=t===6?'#050505':'#0F1116';
+  return {d:[k,c,rc2Mix(c,'#FFFFFF',.45),rc2Mix(c,'#FFFFFF',.75),rc2Mix(c,k,.72),c],l:[rc2Mix(c,'#FFFFFF',.9),c,rc2Mix(c,'#FFFFFF',.35),rc2Mix(c,'#FFFFFF',.6),rc2Mix(c,'#FFFFFF',.78),T[2]]}}
+function rc2Mode(){const R=document.documentElement,mq=q=>{try{return matchMedia(q).matches}catch(e){return false}},sd=mq('(prefers-color-scheme: dark)');
+  let m=R.dataset.mode==='deep'?'deep':R.dataset.theme==='dark'||(!R.dataset.theme&&sd)?'dark':'light';
+  if(m==='light'&&sd&&/SamsungBrowser/i.test(navigator.userAgent||''))m='dark'; // 삼성 '어둡게 보기'는 밝은 결산을 뒤집음 → 처음부터 다크 색
+  return m}
+function rc2Pal(act,pm,tier){const P=act==='tier'?rc2TierPal(tier||0):RC2_PAL[act]||RC2_PAL.start,p=(pm==='light'?P.l:P.d).slice();
+  if(pm==='deep')p[0]='#000000';if(pm!=='light')p[5]=rc2Lit(p[5]);return p}
+// 카드에 색 변수 (글자·단추는 CSS가 이 변수로 칠함)
+function rc2Paint(el,p,pm){const[f,o]=rc2Fill(p[1],pm);el.style.setProperty('--r2-bg',p[0]);['c1','c2','c3','c4'].forEach((k,i)=>el.style.setProperty('--r2-'+k,p[i+1]));
+  el.style.setProperty('--r2-hi',p[5]);el.style.setProperty('--r2-f1',f);el.style.setProperty('--r2-on1',o)}
+
+/* ---------- 배경 도형 ---------- */
+const RC2_SET={start:['slash','orb','orb','spark','dots'],boss:['slash','slash','orb','spark','dots'],money:['coin','coin','coin','spark','dots'],rec:['tile','tile','tile','tile','dots'],
+  loot:['gem','gem','spark','spark','dots'],ppl:['orb','orb','ring','ring','dots'],end:['orb','orb','spark','spark','dots'],tier:['ring','spark','spark','orb','dots']};
+// 장마다 도형 자리 [x, y, 크기, 굵기, 기울기(도), 색 번호(1~4), 진하기] — 360×640 기준 (y가 320보다 크면 카드가 길어진 만큼 아래로) · '이름~' = 그 장을 좌우로 뒤집기
+const RC2_LAY={ // 글이 왼쪽 정렬이라 큰 도형은 오른쪽·아래 구석으로 (왼쪽 위 제목 자리는 작은 장식만)
+  cover:[[334,654,300,92,-50,2,1],[318,120,150,0,0,1,1],[340,428,17,0,0,3,1],[300,300,15,0,0,3,1],[292,506,14,0,0,3,.5]],
+  first:[[20,656,320,80,-35,2,1],[338,170,80,0,0,1,1],[40,124,20,0,0,3,1],[300,560,14,0,0,3,1],[60,604,14,0,0,3,.5]],
+  mini:[[326,150,84,0,0,1,1],[30,666,120,0,0,2,1],[300,572,16,0,0,3,1],[52,104,14,0,0,2,1],[252,612,14,0,0,3,.5]],
+  kills:[[352,164,380,90,-40,1,1],[14,662,300,70,-40,2,1],[332,520,34,0,0,3,1],[36,118,13,0,0,3,1],[292,612,14,0,0,3,.5]],
+  quiz:[[372,118,300,80,40,1,1],[8,644,300,80,40,2,1],[322,560,38,0,0,3,1],[40,112,13,0,0,3,1],[306,470,14,0,0,3,.5]],
+  top:[[354,96,420,90,-56,1,1],[8,642,260,64,-56,2,1],[36,540,38,0,0,3,1],[330,214,14,0,0,3,1],[252,604,14,0,0,3,.5]],
+  busy:[[366,262,300,70,-40,1,1],[10,664,280,64,-40,2,1],[330,128,28,0,0,3,1],[40,110,12,0,0,3,1],[292,612,14,0,0,3,.5]],
+  eff:[[332,148,58,0,0,1,1],[40,650,112,0,0,1,1],[300,604,34,0,0,2,1],[48,112,14,0,0,2,1],[262,96,14,0,0,2,.5]],
+  money:[[338,704,140,0,0,1,1],[334,150,56,0,0,2,1],[40,112,16,0,0,3,1],[60,600,16,0,0,2,1],[214,92,14,0,0,2,.5]],
+  buy:[[42,650,70,0,0,1,1],[322,668,120,0,0,1,1],[334,150,30,0,0,2,1],[56,110,14,0,0,2,1],[262,96,14,0,0,2,.5]],
+  growth:[[334,150,60,0,0,1,1],[30,680,130,0,0,2,1],[320,600,26,0,0,3,1],[48,112,14,0,0,2,1],[214,92,14,0,0,2,.5]],
+  days:[[330,156,68,0,12,1,1],[312,654,118,0,-10,2,1],[24,604,50,0,8,3,1],[40,118,28,0,-6,2,1],[262,96,14,0,0,2,.5]],
+  wd:[[334,172,60,0,-8,1,1],[300,660,110,0,12,2,1],[30,622,44,0,-6,3,1],[302,104,24,0,10,2,1],[252,96,14,0,0,2,.5]],
+  streak:[[318,152,60,0,0,1,1],[350,218,38,0,10,2,1],[272,104,32,0,-8,3,1],[36,652,90,0,15,1,1],[44,560,14,0,0,2,.5]],
+  dex:[[326,166,66,0,0,1,1],[34,652,100,0,0,2,1],[48,118,16,0,0,3,1],[302,606,14,0,0,3,1],[256,94,14,0,0,3,.5]],
+  luck:[[306,126,40,0,10,1,1],[40,660,96,0,0,2,1],[346,236,14,0,0,3,1],[300,610,14,0,0,3,1],[226,94,14,0,0,3,.5]],
+  pricey:[[42,336,46,0,-10,1,1],[320,330,56,0,10,2,1],[300,140,18,0,0,3,1],[60,560,14,0,0,3,1],[180,612,14,0,0,3,.5]],
+  mvp:[[332,160,54,0,0,1,1],[26,664,120,0,0,2,1],[332,160,78,5,0,3,1],[26,664,152,5,0,3,.7],[254,604,14,0,0,3,.5]],
+  mate:[[352,292,44,0,0,1,1],[330,668,110,0,0,2,1],[352,292,64,5,0,3,1],[330,668,142,5,0,3,.7],[40,120,14,0,0,3,.5]],
+  ring:[[180,748,220,0,0,1,1],[38,124,24,0,0,2,1],[312,150,16,0,0,2,1],[326,566,12,0,0,3,1],[292,96,14,0,0,2,.5]], // 파 사람 섹터로 옮기며 작은 고리가 아래 작은 글자를 덮지 않게 오른쪽으로
+  tier:[[180,340,212,8,0,1,.4],[52,148,20,0,0,1,1],[306,580,18,0,0,2,1],[328,132,28,0,0,1,1],[40,590,14,0,0,1,.5]],
+  end:[[330,124,92,0,0,1,1],[28,664,130,0,0,2,1],[302,566,16,0,0,3,1],[48,98,14,0,0,2,1],[252,612,14,0,0,3,.5]]};
+function rc2Lay(k,H){let L=RC2_LAY[k]||RC2_LAY.kills,f=false;if(typeof L==='string'){f=L.endsWith('~');L=RC2_LAY[L.replace('~','')]}
+  return L.map(([x,y,s,w,r,ci,a,fx])=>({x:f?360-x:x,y:y>320?y+(H-640):y,s,w,r:(f?-r:r)*Math.PI/180,ci,a,fix:!!fx}))}
+/* ── 겹침·잘림 막기 (10.30 사용자: "결산 UI들 너무 씹히는 문제도 좀 해결해줘" → 잘리거나 겹쳐요) ──
+   ① rc2Fit: 글이 카드보다 길면(짧은 화면·긴 이름·큰 금액) 몸통을 그만큼 줄임 (최소 72%) — 아래 MEPURI·작은 글과 안 겹치게
+   ② rc2Keep + rc2Avoid: 장에 들어올 때 글자·그림·단추·아래 MEPURI 자리를 재서(들어오는 움직임은 빼고 제자리로),
+      배경 도형마다 그 자리를 피해 가장 가까운 빈자리로 옮김. 큰 도형(띠·해 — 포스터처럼 큰 숫자 뒤에 깔림)은 큰 숫자와는 겹쳐도 됨
+      불투명한 판(등급 배지) 뒤는 가려지니 겹쳐도 됨 · 못 피하면 숨김 · RC2_LAY 8번째 값 1 = 제자리(지금은 안 씀) */
+function rc2Fit(b){if(!b)return;b.style.zoom='';const H=b.clientHeight;if(!H)return;
+  b.style.bottom='auto';const nat=b.offsetHeight;b.style.bottom='';
+  const pb=parseFloat(getComputedStyle(b).paddingBottom)||0,nt=[...b.children].find(e=>e.classList.contains('rc-note')&&getComputedStyle(e).position==='absolute');
+  const need=nat-pb+Math.max(pb,nt&&getComputedStyle(nt).display!=='none'?nt.offsetHeight+16:0);
+  if(need>H+1)b.style.zoom=Math.max(.72,H/need).toFixed(3)}
+// 글자·그림 자리 (360 설계 좌표). enter = 막 넣은 장: 들어오는 움직임을 잠깐 끄고 제자리에서 잼 (같은 순간이라 다시 시작돼도 안 보임)
+function rc2Keep(b,enter){const out=[];if(!b||!RC)return out;const c=RC.card.getBoundingClientRect(),k=360/(c.width||360);
+  if(enter)b.classList.add('r2-meas');
+  const add=(r,m,hero,sh,op)=>{if(r.width<1||r.height<1)return;const y0=(r.top-c.top)*k,y1=(r.bottom-c.top)*k,cut=sh?(y1-y0)*.12:0;
+    out.push({x:(r.left-c.left)*k-m,y:y0+cut-m,r:(r.right-c.left)*k+m,b:y1-cut+m,hero,op})};
+  // 불투명한 판(등급 배지 등): 도형이 그 뒤로 가려지니 판과 판 안의 글자는 겹쳐도 됨
+  const OP=new Set(),alpha=bg=>{const m=/rgba?\(([^)]+)\)/.exec(bg||'');if(!m)return 0;const q=m[1].split(',');return q.length>3?parseFloat(q[3]):1};
+  const all=[...b.querySelectorAll('*')],CS=new Map(all.map(e=>[e,getComputedStyle(e)]));
+  all.forEach(e=>{const s=CS.get(e);if(s.display!=='none'&&(!s.backgroundImage||s.backgroundImage==='none')&&alpha(s.backgroundColor)>=.95)OP.add(e)});
+  const inOp=el=>{for(let e=el;e&&e!==b;e=e.parentElement)if(OP.has(e))return true;return false};
+  const isHero=el=>!!el.closest('.r2-hero'),tw=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);let n;
+  while((n=tw.nextNode())){if(!n.nodeValue.trim())continue;const el=n.parentElement;if(!el||el.closest('.od'))continue;const s=CS.get(el)||getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden')continue;
+    const rg=document.createRange(),op=inOp(el);rg.selectNodeContents(n);[...rg.getClientRects()].forEach(r=>add(r,6,isHero(el)||r.height*k>=46,true,op))}
+  all.forEach(e=>{const s=CS.get(e);if(s.display==='none'||s.visibility==='hidden')return;
+    const media=/^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName)||e.classList.contains('od'),filled=(s.backgroundImage&&s.backgroundImage!=='none')||alpha(s.backgroundColor)>.02||parseFloat(s.borderTopWidth)>0;
+    if(media||filled||e.tagName==='BUTTON')add(e.getBoundingClientRect(),5,isHero(e)&&!/^(IMG|CANVAS)$/i.test(e.tagName),false,inOp(e))});
+  if(RC.ov)RC.ov.querySelectorAll('.rc-foot b,.rc-foot span').forEach(e=>add(e.getBoundingClientRect(),6,false,false,false));
+  if(enter)b.classList.remove('r2-meas');return out}
+const rc2BB=(a,b)=>a.x<b.r&&a.r>b.x&&a.y<b.b&&a.b>b.y;
+const rc2CB=(x,y,R,B)=>{const qx=Math.max(B.x,Math.min(x,B.r)),qy=Math.max(B.y,Math.min(y,B.b));return (qx-x)*(qx-x)+(qy-y)*(qy-y)<R*R};
+const rc2BinC=(x,y,R,B)=>[[B.x,B.y],[B.r,B.y],[B.r,B.b],[B.x,B.b]].every(([px,py])=>(px-x)*(px-x)+(py-y)*(py-y)<=R*R);
+// 볼록 다각형 ↔ 상자 (분리축)
+function rc2PB(P,B){const Q=[[B.x,B.y],[B.r,B.y],[B.r,B.b],[B.x,B.b]];for(const S of [P,Q])for(let i=0;i<S.length;i++){const[a,b]=S[i],[c,d]=S[(i+1)%S.length],nx=b-d,ny=c-a;let p0=1e9,p1=-1e9,q0=1e9,q1=-1e9;
+  P.forEach(([u,v])=>{const t=u*nx+v*ny;p0=Math.min(p0,t);p1=Math.max(p1,t)});Q.forEach(([u,v])=>{const t=u*nx+v*ny;q0=Math.min(q0,t);q1=Math.max(q1,t)});if(p1<=q0||q1<=p0)return false}return true}
+// 도형 하나가 상자 B에 닿나 (rc2Shape와 같은 모양 · 박자에 커지는 만큼은 s·w에 이미 더해서 줌)
+function rc2Hit(T,x,y,s,w,r,B){if(T==='orb'||T==='coin')return rc2CB(x,y,s,B);if(T==='spark')return rc2CB(x,y,s*.62,B);
+  if(T==='ring'){const W=w||6;return rc2CB(x,y,s+W/2+2,B)&&!rc2BinC(x,y,Math.max(0,s-W/2-2),B)}
+  if(T==='dots')return rc2BB({x:x-2*s-3,y:y-s-3,r:x+2*s+3,b:y+s+3},B);
+  const c=Math.cos(r),n=Math.sin(r);let P;if(T==='slash'||T==='ray')P=[[-s/2,-w/2],[s/2,-w/2],[s/2,w/2],[-s/2,w/2]];else if(T==='tile')P=[[-s/2,-s/2],[s/2,-s/2],[s/2,s/2],[-s/2,s/2]];else if(T==='gem')P=[[0,-s],[s*.74,0],[0,s],[-s*.74,0]];else return rc2CB(x,y,s,B);
+  return rc2PB(P.map(([a,b])=>[x+a*c-b*n,y+a*n+b*c]),B)}
+function rc2Avoid(L,set,keep,H){if(!keep||!keep.length)return L;const out=L.map(o=>({...o})),big=i=>(set[i]==='slash'||set[i]==='ray')?out[i].s>=160:out[i].s>=70;
+  const groups=[];out.forEach((o,i)=>{const g=groups.find(g=>Math.abs(out[g[0]].x-o.x)<1&&Math.abs(out[g[0]].y-o.y)<1);if(g)g.push(i);else groups.push([i])}); // 같은 자리 도형(해 + 고리)은 같이
+  const hit=(g,dx,dy)=>g.some(i=>{const o=out[i],T=set[i];if(!T||o.a<=.02)return false;const S=T==='dots'?o.s:o.s*1.045+5,W=(o.w||0)*1.045+4;return keep.some(B=>!B.op&&(!B.hero||!big(i))&&rc2Hit(T,o.x+dx,o.y+dy,S,W,o.r,B))});
+  groups.forEach(g=>{if(g.some(i=>out[i].fix)||!hit(g,0,0))return;const small=!g.some(big),o0=out[g[0]];let best=null;
+    for(let d=8;d<=(small?150:260)&&!best;d+=8){const C=[];for(let a=0;a<16;a++){const t=a*Math.PI/8,dx=Math.round(Math.cos(t)*d),dy=Math.round(Math.sin(t)*d),nx=o0.x+dx,ny=o0.y+dy;
+        if(small&&(nx<14||nx>346||ny<100||ny>H-74))continue; // 작은 도형은 카드 안 · 위 단추 줄과 아래 MEPURI 줄 밖으로는 안 감
+        if(!hit(g,dx,dy))C.push({dx,dy,o:(nx-180)*(nx-180)+(ny-H/2)*(ny-H/2)})}
+      if(C.length)best=C.sort((a,b)=>b.o-a.o)[0]} // 같은 거리면 바깥쪽(가장자리)으로
+    if(best)g.forEach(i=>{out[i].x+=best.dx;out[i].y+=best.dy});else g.forEach(i=>{out[i].a=0})}); // 못 피하면 숨김 (글자 위에 걸치는 것보다 나음)
+  return out}
+const rc2E=p=>1-Math.pow(1-p,3),rc2EIO=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+function rc2RR(g,x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+function rc2Shape(g,T,x,y,s,w,r,col,al,p){g.globalAlpha=al;g.fillStyle=col;g.strokeStyle=col;
+  s=Math.max(0,s);w=Math.max(0,w||0);
+  if(T==='orb'){g.beginPath();g.arc(x,y,s,0,6.2832);g.fill()}
+  else if(T==='slash'||T==='ray'){g.save();g.translate(x,y);g.rotate(r);rc2RR(g,-s/2,-w/2,s,w,w/2);g.fill();g.restore()}
+  else if(T==='coin'){g.beginPath();g.arc(x,y,s,0,6.2832);g.fill();g.globalAlpha=al*.6;g.lineWidth=Math.max(2,s*.075);g.strokeStyle=p[4];g.beginPath();g.arc(x,y,s*.72,0,6.2832);g.stroke()}
+  else if(T==='tile'){g.save();g.translate(x,y);g.rotate(r);rc2RR(g,-s/2,-s/2,s,s,s*.24);g.fill();g.restore()}
+  else if(T==='gem'){g.save();g.translate(x,y);g.rotate(r);g.beginPath();g.moveTo(0,-s);g.lineTo(s*.74,0);g.lineTo(0,s);g.lineTo(-s*.74,0);g.closePath();g.fill();
+    g.globalAlpha=al*.55;g.fillStyle=p[3];g.beginPath();g.moveTo(0,-s*.46);g.lineTo(s*.34,0);g.lineTo(0,s*.46);g.lineTo(-s*.34,0);g.closePath();g.fill();g.restore()}
+  else if(T==='spark'){g.save();g.translate(x,y);g.rotate(r);g.beginPath();for(let k=0;k<4;k++){const a=k*Math.PI/2;g.lineTo(Math.cos(a)*s,Math.sin(a)*s);g.lineTo(Math.cos(a+Math.PI/4)*s*.26,Math.sin(a+Math.PI/4)*s*.26)}g.closePath();g.fill();g.restore()}
+  else if(T==='ring'){g.lineWidth=w||6;g.beginPath();g.arc(x,y,s,0,6.2832);g.stroke()}
+  else if(T==='dots'){for(let i=0;i<5;i++)for(let j=0;j<3;j++){g.beginPath();g.arc(x+(i-2)*s,y+(j-1)*s,2.3,0,6.2832);g.fill()}}}
+// 필름 같은 잔 알갱이 (한 번 만들어 무늬로 깔기)
+function rc2Grain(g,light){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),im=x.createImageData(128,128),d=im.data;let s=1234567;
+  const r=()=>(s=(s*1103515245+12345)&0x7fffffff)/0x7fffffff;for(let i=0;i<d.length;i+=4){const v=light?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=r()<.5?Math.round(r()*(light?14:20)):0}
+  x.putImageData(im,0,0);try{return g.createPattern(c,'repeat')}catch(e){return null}}
+// 장면 바꾸기: 같은 막이면 도형이 새 자리로 미끄러짐, 막이 바뀌면(와이프 뒤) 바로
+function rc2Scene(k,act,now){const v=RC.v2,set=RC2_SET[act]||RC2_SET.start,L=rc2Avoid(rc2Lay(k,v.H),set,v.keep,v.H);now=now||performance.now(); // 글자 자리를 피해서 (rc2Avoid)
+  if(now===-1||v.A.length!==set.length||v.A.some((a,i)=>a.t!==set[i])){v.A=set.map((t,i)=>({t,from:{...L[i]},to:{...L[i]},cur:{...L[i]},t0:0}));v.dirty=true;return}
+  v.A.forEach((a,i)=>{a.from={...a.cur};a.to={...L[i]};a.t0=now});v.dirty=true}
+function rc2Size(){const v=RC&&RC.v2;if(!v)return;const c=RC.card,k=parseFloat(c.style.zoom)||1,H=parseFloat(c.style.height)||640,d=Math.max(1,Math.min(2.5,(window.devicePixelRatio||1)*k));
+  const re=v.H!==H;v.H=H;v.sc=d;[v.cv,v.fx].forEach(x=>{const w=Math.round(360*d),h=Math.round(H*d);if(x.width!==w)x.width=w;if(x.height!==h)x.height=h});
+  if(re&&RC.i>=0){const c0=RC.cards[RC.i];rc2Scene(c0.k,v.act,-1)}v.dirty=true}
+function rc2Frame(ts){if(!RC||!RC.v2)return;const v=RC.v2;v.raf=requestAnimationFrame(rc2Frame);
+  const rm=RC_RM(),still=RC.paused||RC.hold||!!RC.sh||document.hidden,dt=Math.min(.05,Math.max(0,(ts-(v.lt||ts))/1000));v.lt=ts;if(!still&&!rm)v.at+=dt;
+  if(RC.hold!==v.hd){v.hd=RC.hold;rc2A.duck(!!v.hd)}
+  const BL=v.bl||RC2_B,b=(ts-v.t0)/BL,ph=b-Math.floor(b),bi=Math.floor(b)-rc2A.barOff();
+  v.P=rm||still?0:Math.exp(-ph*6)*((((bi%4)+4)%4===0)?1:.55)*(rc2A.live()?1:.5);
+  const tw=v.A.some(a=>a.t0);
+  if(!rm||v.dirty||tw)rc2Bg(ts);v.dirty=false;
+  if(v.wipe||v.parts.length||v.fl.length||v.fxd)rc2Fx(ts,still?0:dt)}
+function rc2Bg(ts){const v=RC.v2,g=v.g,d=v.sc;if(!g)return;g.setTransform(d,0,0,d,0,0);g.globalAlpha=1;g.fillStyle=v.p[0];g.fillRect(0,0,360,v.H);
+  const t=v.at,rm=RC_RM();
+  v.A.forEach((a,i)=>{let s=a.cur;if(a.t0){const p=Math.max(0,Math.min(1,(ts-a.t0)/720)),e=rc2E(p),L=(x,y)=>x+(y-x)*e;
+      s=a.cur={x:L(a.from.x,a.to.x),y:L(a.from.y,a.to.y),s:L(a.from.s,a.to.s),w:L(a.from.w,a.to.w),r:L(a.from.r,a.to.r),a:L(a.from.a,a.to.a),ci:a.to.ci};if(p>=1){a.t0=0;a.cur={...a.to}}}
+    const dx=rm?0:Math.sin(t*.35+i*1.7)*5,dy=rm?0:Math.cos(t*.3+i*2.3)*5,dr=rm?0:Math.sin(t*.22+i)*.05,k=1+v.P*(.03+.012*(i%3));
+    rc2Shape(g,a.t,s.x+dx,s.y+dy,s.s*(a.t==='dots'?1:k),s.w*(a.t==='ring'?1:k),s.r+dr,v.p[s.ci]||v.p[1],s.a,v.p)});
+  const bg=rc2Hex(v.p[0]),sh=(y0,y1,a0,a1)=>{const gr=g.createLinearGradient(0,y0,0,y1);gr.addColorStop(0,`rgba(${bg},${a0})`);gr.addColorStop(1,`rgba(${bg},${a1})`);g.globalAlpha=1;g.fillStyle=gr;g.fillRect(0,y0,360,y1-y0)};
+  sh(0,92,.66,0);sh(v.H-160,v.H,0,.86); // 위·아래 그늘: 단추·진행 막대와 아래 작은 글자가 도형 위에서도 읽히게
+  if(v.grain){g.globalAlpha=1;g.fillStyle=v.grain;g.fillRect(0,0,360,v.H)}}
+function rc2Fx(ts,dt){const v=RC.v2,g=v.f,d=v.sc;if(!g)return;g.setTransform(d,0,0,d,0,0);g.globalAlpha=1;g.clearRect(0,0,360,v.H);v.fxd=false;
+  const w=v.wipe;if(w){const p=(ts-w.t0)/w.du;if(p>=.5&&!w.done){w.done=true;try{w.mid()}catch(e){console.error(e)}}
+    if(p>=1){v.wipe=null;v.fxd=true}else{const H=v.H,tn=Math.tan(.34),o=H/2*tn+24,sp=360+2*o,e1=rc2EIO(Math.min(1,p*2)),e2=p<.5?0:rc2EIO((p-.5)*2),xl=-o+e1*sp,xt=-o+e2*sp;
+      const poly=(a,b2,c)=>{if(b2<=a)return;g.fillStyle=c;g.beginPath();g.moveTo(a+H/2*tn,0);g.lineTo(b2+H/2*tn,0);g.lineTo(b2-H/2*tn,H);g.lineTo(a-H/2*tn,H);g.closePath();g.fill()};
+      g.globalAlpha=1;poly(xt,xl,w.c1);if(p<.5)poly(xl,xl+24,w.c2);else poly(xt-24,xt,w.c2)}}
+  if(v.parts.length){v.parts=v.parts.filter(q=>{q.l+=dt;if(q.l>q.ttl)return false;q.vy+=820*dt;q.vx*=Math.pow(.55,dt);q.vy*=Math.pow(.8,dt);q.x+=q.vx*dt;q.y+=q.vy*dt;q.r+=q.vr*dt;
+      g.globalAlpha=q.l>q.ttl-.45?Math.max(0,(q.ttl-q.l)/.45):1;g.fillStyle=q.c;g.save();g.translate(q.x,q.y);g.rotate(q.r);g.scale(1,Math.cos(q.l*q.fs)||.05);
+      if(q.sh===2){g.beginPath();g.arc(0,0,q.w/2,0,6.2832);g.fill()}else g.fillRect(-q.w/2,-q.h/2,q.w,q.h);g.restore();return true});if(!v.parts.length)v.fxd=true}
+  if(v.fl.length){v.fl=v.fl.filter(f=>{const p=Math.max(0,(ts-f.t0)/560);if(p>=1)return false;const e=rc2E(p);g.globalAlpha=(1-p)*.75;g.strokeStyle=f.c;g.lineWidth=12*(1-p)+1;
+      g.beginPath();g.arc(f.x,f.y,Math.max(0,f.r0+e*(f.r1-f.r0)),0,6.2832);g.stroke();return true});if(!v.fl.length)v.fxd=true}}
+// 꽃가루: o.top = 위에서 쏟아짐 · o.x,o.y = 그 자리에서 터짐 (360 기준 좌표)
+function rc2Confetti(o){if(!RC||!RC.v2||RC_RM())return;const v=RC.v2,cs=[v.p[1],v.p[2],v.p[3],v.p[5],'#FFFFFF'],n=o.n||70;
+  for(let i=0;i<n;i++){const top=!!o.top,a=-Math.PI/2+(Math.random()-.5)*(o.sp||2.4),sp=(o.v||520)*(.45+Math.random()*.75);
+    v.parts.push({x:top?Math.random()*360:o.x,y:top?-10-Math.random()*60:o.y,vx:top?(Math.random()-.5)*160:Math.cos(a)*sp,vy:top?60+Math.random()*160:Math.sin(a)*sp,r:Math.random()*6.28,vr:(Math.random()-.5)*12,
+      w:5+Math.random()*6,h:3+Math.random()*3,c:cs[i%cs.length],l:0,ttl:2+Math.random()*1.2,sh:Math.random()<.28?2:1,fs:4+Math.random()*7})}}
+// 요소 가운데 (360 기준 좌표)
+function rc2At(el){if(!RC||!el)return {x:180,y:300};const r=el.getBoundingClientRect(),c=RC.card.getBoundingClientRect(),k=360/(c.width||360);return {x:(r.left+r.width/2-c.left)*k,y:(r.top+r.height/2-c.top)*k,w:r.width*k}}
+function rc2Flash(el,c){if(!RC||!RC.v2||RC_RM())return;const p=rc2At(el);RC.v2.fl.push({x:p.x,y:p.y,r0:Math.min(60,p.w*.2),r1:Math.max(150,p.w*.75),c:c||RC.v2.p[5],t0:performance.now()})}
+function rc2Wipe(c1,c2,mid){RC.v2.wipe={t0:performance.now(),du:620,c1,c2,mid,done:false}}
+
+/* ---------- 소리 (WebAudio 합성 · 120BPM) ----------
+   곡: 막마다 4마디 구간 — 보스(가단조 i–VI–III–VII, 힘차게) · 돈(왕도 진행 IV–V–iii–vi, 밝게) · 기록(ii–V–I–vi, 그루브) · 물욕(i–♭II, 신비롭게)
+       · 사람(IV–iii–ii–I, 따뜻하게) · 마무리(IV–V–iii–vi + 멜로디 → 8마디 뒤 잔잔한 끝 구간). 표지는 조용히
+   구간은 다음 박에서 바뀜 (심벌 한 번). 화면 박자(RC.v2.t0)와 소리 박자를 맞춰서 도형이 박에 맞춰 뜀 */
+const rc2A=(()=>{let C=null,M=null,MU=null,PM=null,FX=null,CB=null,LP=null,DL=null,NZ=null,PW=null,PAD=null,BAS=null,iv=0,step=0,nextT=0,sec='',want='',s0=0,boff=0,on=false,cur=[57,60,64],upM=0;
+  let S16=RC2_B/4/1000;const mtof=m=>440*Math.pow(2,(m-69)/12);
+  function mk(oc){if(C&&!oc)return C;const AC=window.AudioContext||window.webkitAudioContext;if(!AC&&!oc)return null;
+    if(oc)C=oc;else try{C=new AC({latencyHint:'interactive'})}catch(e){try{C=new AC()}catch(x){return null}}
+    M=C.createGain();M.gain.value=0;const cp=C.createDynamicsCompressor();cp.threshold.value=-16;cp.knee.value=10;cp.ratio.value=3.5;cp.attack.value=.005;cp.release.value=.18;M.connect(cp);cp.connect(C.destination);
+    LP=C.createBiquadFilter();LP.type='lowpass';LP.frequency.value=20000;LP.Q.value=.4;LP.connect(M);
+    PM=C.createGain();PM.connect(LP);MU=C.createGain();MU.gain.value=.8;MU.connect(PM);PAD=C.createGain();PAD.connect(MU);BAS=C.createGain();BAS.connect(MU);FX=C.createGain();FX.gain.value=.9;FX.connect(M);
+    DL=C.createDelay(1);DL.delayTime.value=S16*3;const fb=C.createGain(),dlp=C.createBiquadFilter(),dg=C.createGain();fb.gain.value=.3;dlp.type='lowpass';dlp.frequency.value=2400;dg.gain.value=.32;
+    DL.connect(dlp);dlp.connect(fb);fb.connect(DL);dlp.connect(dg);dg.connect(MU);
+    NZ=C.createBuffer(1,(C.sampleRate*2)|0,C.sampleRate);const d=NZ.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    const n=24,re=new Float32Array(n),im=new Float32Array(n);for(let k=1;k<n;k++)re[k]=2/(k*Math.PI)*Math.sin(k*Math.PI*.25);PW=C.createPeriodicWave(re,im); // 25% 펄스(칩튠)
+    CB=C.createGain();CB.connect(FX);return C}
+  const ok=()=>!!(C&&rc2SndOn()&&C.state!=='closed');
+  function vca(t,pk,a,h,r,dest){const g=C.createGain();pk=Math.max(.0002,pk);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(pk,t+a);if(h)g.gain.setValueAtTime(pk,t+a+h);g.gain.exponentialRampToValueAtTime(.0001,t+a+h+r);g.connect(dest);return g}
+  function osc(ty,f,t,du,dest,det){const o=C.createOscillator();if(ty==='pw')o.setPeriodicWave(PW);else o.type=ty;o.frequency.setValueAtTime(f,t);if(det)o.detune.setValueAtTime(det,t);o.connect(dest);o.start(t);o.stop(t+du+.05);return o}
+  function nzs(t,du,ft,f,q,dest){const s=C.createBufferSource();s.buffer=NZ;const fl=C.createBiquadFilter();fl.type=ft;fl.frequency.setValueAtTime(f,t);fl.Q.value=q;s.connect(fl);fl.connect(dest);
+    s.start(t,Math.random()*Math.max(0,1.9-du));s.stop(t+du+.05);return fl}
+  // 악기
+  function kick(t,v){const g=vca(t,.95*v,.003,0,.3,MU),o=osc('sine',150,t,.34,g);o.frequency.exponentialRampToValueAtTime(42,t+.12);nzs(t,.03,'highpass',3000,.7,vca(t,.22*v,.001,0,.02,MU));
+    [PAD,BAS].forEach(x=>{x.gain.cancelScheduledValues(t);x.gain.setValueAtTime(.45,t);x.gain.linearRampToValueAtTime(1,t+.24)})} // 살짝 펌핑
+  function snare(t,v){nzs(t,.18,'bandpass',1900,.9,vca(t,.36*v,.001,0,.16,MU));const o=osc('triangle',220,t,.1,vca(t,.2*v,.001,0,.08,MU));o.frequency.exponentialRampToValueAtTime(160,t+.08)}
+  function clap(t,v){[0,.012,.024].forEach((d,i)=>nzs(t+d,.16,'bandpass',1400,1.1,vca(t+d,.24*v,.001,0,i===2?.14:.03,MU)))}
+  function hat(t,v,op){nzs(t,op?.25:.06,'highpass',8000,.8,vca(t,.1*v,.001,0,op?.22:.045,MU))}
+  function crash(t,v,dest){nzs(t,1.7,'highpass',5200,.5,vca(t,.15*v,.002,0,1.6,dest||MU))}
+  function bass(t,m,du,v){const f=C.createBiquadFilter();f.type='lowpass';f.Q.value=5;f.frequency.setValueAtTime(240,t);f.frequency.exponentialRampToValueAtTime(950,t+.025);f.frequency.exponentialRampToValueAtTime(300,t+Math.max(.06,du));
+    f.connect(vca(t,.16*v,.006,du*.55,du*.45+.04,BAS));osc('sawtooth',mtof(m),t,du+.1,f);osc('pw',mtof(m),t,du+.1,f,-6)}
+  function pluck(t,m,du,v,snd,dest){const f=C.createBiquadFilter();f.type='lowpass';f.Q.value=1;f.frequency.setValueAtTime(4800,t);f.frequency.exponentialRampToValueAtTime(1200,t+du);
+    const g=vca(t,.05*v,.003,0,du,dest||MU);f.connect(g);if(snd){const s=C.createGain();s.gain.value=snd;g.connect(s);s.connect(DL)}osc('pw',mtof(m),t,du,f);osc('triangle',mtof(m),t,du,f,7)}
+  function pad(t,ns,du,v){const f=C.createBiquadFilter();f.type='lowpass';f.frequency.value=1000;f.Q.value=.3;f.connect(vca(t,.026*v,.3,Math.max(0,du-.6),.6,PAD));
+    ns.forEach(m=>{osc('sawtooth',mtof(m),t,du+.4,f,-9);osc('sawtooth',mtof(m),t,du+.4,f,9)})}
+  function bell(t,m,v,dest,du){du=du||1.1;const f0=mtof(m);[[1,1],[2.76,.32],[5.4,.1]].forEach(([r,a])=>{const g=vca(t,.07*v*a,.003,0,du/Math.sqrt(r),dest||MU),s=C.createGain();s.gain.value=.25;g.connect(s);s.connect(DL);osc('sine',f0*r,t,du,g)})}
+  function lead(t,m,du,v){const f=C.createBiquadFilter();f.type='lowpass';f.frequency.value=3400;const g=vca(t,.042*v,.01,Math.max(0,du-.08),.12,MU);f.connect(g);const s=C.createGain();s.gain.value=.28;g.connect(s);s.connect(DL);
+    const o=osc('pw',mtof(m),t,du+.15,f),l=C.createOscillator(),lg=C.createGain();l.frequency.value=5.5;lg.gain.setValueAtTime(0,t);lg.gain.linearRampToValueAtTime(mtof(m)*.007,t+Math.min(.3,du));l.connect(lg);lg.connect(o.frequency);l.start(t);l.stop(t+du+.15)}
+  function stab(t,ch,len,dest){len=len||.3;ch.forEach(m=>{const f=C.createBiquadFilter();f.type='lowpass';f.Q.value=2;f.frequency.setValueAtTime(600,t);f.frequency.exponentialRampToValueAtTime(3600,t+.04);f.frequency.exponentialRampToValueAtTime(1100,t+len);
+    f.connect(vca(t,.045,.01,len*.6,len*.5,dest||CB));osc('sawtooth',mtof(m),t,len+.3,f,-8);osc('sawtooth',mtof(m),t,len+.3,f,8)})}
+  // 효과음 도우미 — 매번 조금씩 다르게(음높이·음색·좌우·세기) · 지금 곡 화음에서 음을 고름 · 음악이 나오면 가까운 16분음표에 붙임
+  const R=(a,b)=>a+Math.random()*(b-a),pk=a=>a[Math.floor(Math.random()*a.length)];let g0=0,pi=0;
+  function pn(dest,p){if(!C.createStereoPanner)return dest;const s=C.createStereoPanner();s.pan.value=Math.max(-1,Math.min(1,p));s.connect(dest);return s}
+  const q=t=>{if(!on)return t;const n=Math.ceil((t-g0)/S16-.001),tq=g0+n*S16;return tq-t<.07?tq:t};
+  const tones=()=>[...new Set(cur.map(m=>((m-60)%12+12)%12+72))].sort((x,y)=>x-y),scale=()=>{const t=tones();return t.concat(t.map(m=>m+12))};
+  // ---------- 효과음 고도화 (10.29 밤) ----------
+  // 사용자: "SFX들 이제 좀 안맞는거가 몇개있는거 같아서 고도화해줘~" → 점검(scratchpad rel/sfx/audit.py): 효과음 음의 절반쯤만 그때 곡 화음 안 · 막 넘김·숫자 쾅·MVP 등급 사다리는 30%까지 반음 부딪힘 ·
+  //  슬롯 틱·잔디·사다리는 칩튠(네모·펄스파) · 크기 들쭉날쭉(조용한 곳에서 숫자 쾅이 곡보다 16dB 큼 · 슥은 23dB 작음) · 마무리 축하는 다장조 금관 고정(넘김 중인 앞 곡과 부딪힘)
+  //  ① 화음: 곡마다 반 마디(2박) 크로마(곡 설정 hx.c — 미리 재 둔 12음 세기 0~9)에서 지금 센 음 3~4개(반음 옆끼리는 센 쪽만) · 넘기는 중엔 앞 곡 센 음의 반음 옆을 피함 · hx가 없으면 예전처럼 조 으뜸화음
+  //  ② 악기: 곡마다(곡 설정 sfx, 없으면 이름으로) edm 맑은 종·톱니 플럭 · house 로즈 · orch 첼레스타·하프(카플러스-스트롱)·금관 · lofi 비브라폰(트레몰로)·어둡게 — 네모·펄스파(칩튠)는 효과음에 안 씀
+  //  ③ 박: 음이 여럿인 효과음은 지금 곡의 16·32분 칸에 · 화면과 같이 터지는 것(쾅·도장·열기)은 바로
+  //  ④ 크기: 그때 곡 크기(hx.v + 곡·부분 크기)를 따라 0.3~1.45배 · 큰 효과음은 곡을 0.3초 살짝 눌러(mduck · PM 노드) 묻히지 않게 — 이름 pump는 합성 곡 박 넣기가 이미 씀
+  let OLD=null; // 빠지고 있는 앞 곡 {c, until} — 넘김 동안 효과음 화음을 두 곡에 다 맞추려고
+  const semi=(a,b)=>{const d=((a-b)%12+12)%12;return d===1||d===11};
+  const pentOf=k=>{const m=/^([A-G])([#b]?)(m?)$/.exec(k||'');if(!m)return [0,2,4,7,9];const r=({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0)+12)%12;return (m[3]?[0,3,5,7,10]:[0,2,4,7,9]).map(x=>(x+r)%12)};
+  function hxOf(c,t){const x=c&&songs()[c.n],H=x&&x.hx;if(!H||!H.c)return null;const pos=posAt(c,Math.max(t,c.st)),i=Math.floor((pos-H.o)/H.L);if(i<0||(i+1)*12>H.c.length)return null;
+    const v=[];for(let k=0;k<12;k++)v.push(+H.c[i*12+k]/9);return {c:v,v:H.v?H.v[i]:null}}
+  // t 시각 곡 화음·크기 · pref 'new' = 넘어가는 새 곡(막 넘김 효과음은 새 막 곡으로)
+  function hxAt(t,pref){let c=SC;const w=tg(WS);
+    if(pref==='new'&&w.n&&songs()[w.n]&&!(SC&&SC.n===w.n&&SC.p===w.p)){const P=part(w.n,w.p);c={n:w.n,p:w.p,o:P.start||0,st:t,ls:P.loopStart||0,le:P.loopEnd||0}}
+    if(!c)return {n:''};const r=hxOf(c,t)||{};r.n=c.n;r.p=c.p;
+    if(OLD&&t<OLD.until&&OLD.c.n!==c.n&&r.c){const o=hxOf(OLD.c,t),w=Math.min(1,Math.max(0,(OLD.until-t)/Math.max(.1,OLD.until-(OLD.t0||t))));if(o&&w>0)r.c=r.c.map((v,i)=>v+w*(.3*o.c[i]-.8*Math.max(0,Math.max(o.c[(i+1)%12],o.c[(i+11)%12])-o.c[i]-.25)))} // 앞 곡이 아직 들리면(남은 만큼) 앞 곡에도 센 음은 올리고 앞 곡 센 음의 반음 옆은 내림
+    return r}
+  function pcsOf(h){const c=h&&h.c;if(!c)return [...new Set(cur.map(m=>((m%12)+12)%12))];
+    const out=[];[...Array(12).keys()].sort((a,b)=>c[b]-c[a]).forEach(p=>{if(out.length<4&&c[p]>=.5&&!out.some(o=>semi(o,p)))out.push(p)});
+    if(out.length<3){const x=songs()[h.n]||{};pentOf(x.key).sort((a,b)=>c[b]-c[a]).forEach(p=>{if(out.length<3&&!out.includes(p)&&!out.some(o=>semi(o,p))&&!(c[p]<.3&&Math.max(c[(p+1)%12],c[(p+11)%12])>=.6))out.push(p)})}
+    return out.length?out:[0,4,7]}
+  const pcsAt=(t,pref)=>pcsOf(hxAt(t,pref)); // 음마다 그때 화음 (슬롯·뽁·잔디·마무리처럼 1초 넘게 이어지는 것)
+  const vo=(pcs,lo,hi)=>{const o=[];for(let m=lo;m<=hi;m++)if(pcs.includes(((m%12)+12)%12))o.push(m);return o.length?o:[lo]}; // 피치 클래스 → lo~hi 안 음 (낮은 음부터)
+  const near=(p,m0)=>{const m=Math.round(m0);for(let d=0;d<7;d++){if(((m+d)%12+12)%12===p)return m+d;if(((m-d)%12+12)%12===p)return m-d}return m};
+  const PALN={N1:'edm',B:'house',N3:'orch',D:'lofi'},palOf=n=>{const x=songs()[n]||{};return x.sfx||PALN[n]||'edm'};
+  const lvAt=h=>{if(!h||h.v==null||!h.n)return 1;const db=h.v+20*Math.log10(Math.max(.01,svol(h.n,h.p)));return Math.min(1.45,Math.max(.3,Math.pow(10,.85*(db+15.5)/20)))}; // 곡이 조용한 곳(인트로·브레이크다운)에선 효과음도 작게
+  function gu(d,h){const x=(h&&songs()[h.n])||(SC&&songs()[SC.n]);return x&&x.bpm?60/x.bpm/d:.25/d}
+  function gq(t,d,tol){const x=SC&&songs()[SC.n];if(!x||!x.bpm)return q(t);const u=60/x.bpm/d,g=SC.t0+(x.beat0||0),k=Math.ceil((t-g)/u-.001),tq=g+k*u;return tq-t<=(tol==null?.08:tol)?tq:t} // 지금 곡 박 격자 (d=4 16분 · 8 32분)
+  function bus(dest,h,pal,mul){const g=C.createGain();g.gain.value=lvAt(h)*(mul||1);if(pal==='lofi'){const f=C.createBiquadFilter();f.type='lowpass';f.frequency.value=3200;f.Q.value=.5;g.connect(f);f.connect(dest)}else g.connect(dest);return g}
+  function mduck(t,dB,rel){if(!PM)return;const g=PM.gain;try{hold(g,t);g.setValueAtTime(Math.max(.3,g.value||1),t);g.linearRampToValueAtTime(Math.pow(10,-dB/20),t+.02);g.setTargetAtTime(1,t+.07,rel/3)}catch(e){}}
+  function thump(t,P,v,dest,len,f0){const m=near(P[0],12*Math.log2(f0/440)+69),f=mtof(m),o=osc('sine',f,t,len+.06,vca(t,v,.002,0,len,dest));o.frequency.exponentialRampToValueAtTime(Math.max(30,f/3),t+len*.7)} // 지금 화음 으뜸음에 맞춘 쿵
+  function vib(t,m,v,dest,du,dark){du=du||1.2;const f0=mtof(m),g=vca(t,.085*v,.004,0,du,dest),tr=C.createGain(),lp=C.createBiquadFilter();lp.type='lowpass';lp.frequency.value=dark?2400:4200;lp.connect(tr);tr.connect(g);
+    const l=C.createOscillator(),lg=C.createGain();l.frequency.value=dark?4.6:5.4;lg.gain.value=.22;l.connect(lg);lg.connect(tr.gain);l.start(t);l.stop(t+du+.1); // 트레몰로 (비브라폰·로즈)
+    osc('sine',f0,t,du,lp);osc('sine',f0*4,t,.2,vca(t,.3,.002,0,.16,lp));osc('triangle',f0*2,t,du*.6,vca(t,.16,.004,0,du*.5,lp))} // 몸통 + 쇳소리(4배) 짧게 + 2배 살짝
+  function bellP(t,m,v,dest,du,pal){if(pal==='lofi'||pal==='house')vib(t,pal==='lofi'&&m>96?m-12:m,v,dest,du,pal==='lofi');else bell(t,m,v,dest,du)}
+  const KS={};let KSn=0;
+  function ksBuf(m){if(KS[m])return KS[m];if(++KSn>24){Object.keys(KS).forEach(k=>delete KS[k]);KSn=1}const sr=C.sampleRate,n=Math.ceil(sr*.9),b=C.createBuffer(1,n,sr),d=b.getChannelData(0),P=Math.max(2,Math.round(sr/mtof(m))),y=new Float32Array(P);
+    for(let i=0;i<P;i++)y[i]=Math.random()*2-1;let j=0;for(let i=0;i<n;i++){const a=y[j];y[j]=.5*(a+y[(j+1)%P])*.997;d[i]=a;j=(j+1)%P}b.m=m;return KS[m]=b} // 하프·피치카토: 카플러스-스트롱 (잡음 한 번 → 한 주기 지연 되먹임 평균)
+  function harp(t,m,v,dest,du){const s=C.createBufferSource(),f=C.createBiquadFilter(),D=Math.min(.85,du+.3);s.buffer=ksBuf(m);f.type='lowpass';f.frequency.value=4500;s.connect(f);f.connect(vca(t,.11*v,.002,0,D,dest));s.start(t);s.stop(t+D+.05)}
+  function pluckP(t,m,v,dest,du,pal){du=du||.4;if(pal==='orch')return harp(t,m,v,dest,du);if(pal==='lofi'||pal==='house')return vib(t,m,v*.85,dest,Math.min(du+.2,.7),pal==='lofi');
+    const f=C.createBiquadFilter();f.type='lowpass';f.Q.value=2;f.frequency.setValueAtTime(5200,t);f.frequency.exponentialRampToValueAtTime(700,t+du*.7);f.connect(vca(t,.045*v,.003,0,du,dest));osc('sawtooth',mtof(m),t,du,f,-6);osc('sawtooth',mtof(m),t,du,f,6)} // edm: 톱니 플럭
+  function stabP(t,ns,len,dest,pal){len=len||.3;if(pal==='lofi'||pal==='house'){ns.forEach(m=>vib(t,m,.55,dest,len+.5,pal==='lofi'));return} // 로즈 화음
+    if(pal==='orch'){ns.forEach(m=>{const f=C.createBiquadFilter();f.type='lowpass';f.Q.value=.8;f.frequency.setValueAtTime(700,t);f.frequency.linearRampToValueAtTime(2200,t+.06);f.frequency.exponentialRampToValueAtTime(900,t+len+.2);
+      f.connect(vca(t,.032,.018,len*.5,len*.7,dest));osc('sawtooth',mtof(m),t,len+.4,f,-5);osc('sawtooth',mtof(m),t,len+.4,f,5)});return} // 금관 (어택 조금 느리게)
+    stab(t,ns,len,dest)} // edm: 신스 스탭
+  function padSwell(t,ns,dest,pal){const f2=C.createBiquadFilter(),ty=pal==='lofi'||pal==='house'?'triangle':'sawtooth';f2.type='lowpass';f2.frequency.setValueAtTime(400,t);f2.frequency.exponentialRampToValueAtTime(pal==='lofi'?1500:2400,t+.5);f2.connect(vca(t,.05,.25,.1,.5,dest));ns.forEach(m=>osc(ty,mtof(m),t,.9,f2,R(-8,8)))}
+  function blip(t,m,v,dest,pal,up){const f=mtof(m),o=osc(pal==='edm'?'triangle':'sine',f,t,.11,vca(t,(pal==='lofi'?.03:.04)*v,.002,0,.07,dest));o.frequency.exponentialRampToValueAtTime(f*(up?1.35:.97),t+.05)}
+  function tick(t,v,dest,pal){nzs(t,.02,'highpass',pal==='lofi'?3500:pal==='orch'?2600:6000,.7,vca(t,.028*v,.001,0,.014,dest))} // 슬롯 딸깍: 셰이커·나무 (칩튠 네모 대신)
+  // 곡 [마디 화음, 베이스 뿌리, 드럼, 베이스 리듬(16칸 · 뿌리에서 반음), 아르페지오, 멜로디 [마디, 칸, 음, 길이]]
+  const LB=[[0,0,76,2],[0,3,74,1],[0,4,72,2],[0,6,74,2],[0,8,76,4],[0,12,81,4],[1,0,77,2],[1,2,76,2],[1,4,72,4],[1,8,69,4],[1,12,72,4],[2,0,79,3],[2,3,76,1],[2,4,79,2],[2,6,81,2],[2,8,79,4],[2,12,76,4],[3,0,74,2],[3,2,76,2],[3,4,79,4],[3,8,71,4],[3,12,74,2],[3,14,76,2]];
+  const LE=[[0,0,72,4],[0,4,69,2],[0,6,72,2],[0,8,74,4],[0,12,72,4],[1,0,71,4],[1,4,67,2],[1,6,71,2],[1,8,74,8],[2,0,76,4],[2,4,74,2],[2,6,71,2],[2,8,67,4],[2,12,71,4],[3,0,72,6],[3,6,71,2],[3,8,69,8]];
+  const _=null,SEC={
+    boss:{ch:[[57,60,64],[53,57,60],[60,64,67],[55,59,62]],bs:[45,41,48,43],dr:'boss',bp:[0,_,12,_,0,_,12,_,0,_,12,_,0,_,12,7],ar:'up',ld:LB},
+    money:{ch:[[53,57,60,64],[55,59,62,67],[52,55,59,64],[57,60,64,67]],bs:[41,43,40,45],dr:'four',bp:[0,_,_,0,_,_,0,_,_,_,0,_,12,_,0,_],ar:'bell'},
+    rec:{ch:[[62,65,69,72],[55,59,62,65],[60,64,67,71],[57,60,64,67]],bs:[38,43,36,45],dr:'soft',bp:[0,_,_,_,_,_,0,_,0,_,_,_,7,_,_,_],ar:'up'},
+    loot:{ch:[[57,60,64],[58,62,65],[57,60,64],[56,59,64]],bs:[45,46,45,40],dr:'half',bp:[0,_,_,_,_,_,_,_,0,_,_,0,_,_,_,_],ar:'mys'},
+    ppl:{ch:[[53,57,60,64],[52,55,59,62],[50,53,57,60],[48,52,55,59]],bs:[41,40,38,36],dr:'soft2',bp:[0,_,_,_,7,_,_,_,0,_,_,_,7,_,12,_],ar:'down'},
+    end:{ch:[[53,57,60],[55,59,62],[52,55,59],[57,60,64]],bs:[41,43,40,45],dr:'four',bp:[0,_,12,_,0,_,12,_,0,_,12,_,0,_,12,_],ar:'up',ld:LE,then:'outro',bars:8},
+    outro:{ch:[[53,57,60,64],[48,52,55,59]],bs:[41,36],dr:'',bp:[0],ar:'bell2'}};
+  const DR={boss:{k:'x......xx.x.....',s:'....x.......x...',h:'xxxxxxxxxxxxxxxx',o:'..............x.',hv:[1,.4,.7,.4]},four:{k:'x...x...x...x...',c:'....x.......x...',h:'..x...x...x...x.',sh:'xxxxxxxxxxxxxxxx'},
+    soft:{k:'x.......x.x.....',s:'....x.......x...',h:'x.x.x.x.x.x.x.x.',sv:.5},half:{k:'x.........x.....',s:'........x.......',h:'....x.......x...',sv:.7},soft2:{k:'x.......x.......',s:'....x.......x...',h:'..x...x...x...x.',sv:.45}};
+  function arp(st,ch,sp,t){const T=ch.map(m=>m+12);T.push(T[0]+12);
+    if(st==='up')pluck(t,T[sp%T.length],S16*.9,sp%4===0?1:.7,.3);
+    else if(st==='down'){const R=T.slice().reverse();pluck(t,R[sp%R.length],S16*.9,sp%4===0?1:.7,.3)}
+    else if(st==='bell'){const P=[0,3,6,8,11,14],i=P.indexOf(sp);if(i>=0)bell(t,T[[0,2,1,3,2,1][i]%T.length]+12,.75)}
+    else if(st==='mys'){const P=[0,3,6,10],i=P.indexOf(sp);if(i>=0)pluck(t,T[[0,2,1,3][i]%T.length],S16*2,.8,.55)}
+    else if(st==='bell2'){if(sp===0||sp===6||sp===10)bell(t,T[sp===0?0:sp===6?2:1]+12,.55,null,1.6)}}
+  // 구간 바꾸기: 처음엔 다음 박에서 · 곡이 흐르는 중이면 마디가 끝날 때까지 기다렸다가 다음 마디 첫 박에서 (마지막 박엔 필인 + 쓸어 올리는 소리)
+  function play(gs,t){if(want!==sec){const ls=gs-s0,sp=((ls%16)+16)%16;
+      if(!sec||!want){if(gs%4===0){sec=want;s0=gs;boff=gs/4;if(sec)crash(t,1)}}
+      else if(sp===0){sec=want;s0=gs;boff=gs/4;crash(t,.75)}
+      else if(sp>=12){snare(t,.22+.1*(sp-12));if(sp===12){const f=nzs(t,S16*4,'highpass',900,.6,vca(t,.09,S16*3.6,0,.05,MU));f.frequency.exponentialRampToValueAtTime(7000,t+S16*4)}}}
+    if(!sec)return;const S=SEC[sec];if(!S)return;const ls=gs-s0,sp=ls%16,bar=Math.floor(ls/16),nb=S.ch.length,bi=bar%nb,ch=S.ch[bi];cur=ch;
+    if(S.then&&bar>=(S.bars||4)&&sp===0&&want===sec){want=S.then;sec=S.then;s0=gs;boff=gs/4;return play(gs,t)}
+    const D=S.dr&&DR[S.dr];if(D){if(D.k[sp]==='x')kick(t,1);if(D.s&&D.s[sp]==='x')snare(t,D.sv||1);if(D.c&&D.c[sp]==='x')clap(t,1);if(D.h&&D.h[sp]==='x')hat(t,D.hv?D.hv[sp%4]:.8);
+      if(D.o&&D.o[sp]==='x')hat(t,.8,1);if(D.sh&&D.sh[sp]==='x')hat(t,.28);if(S.dr==='boss'&&bi===nb-1&&sp>=12)snare(t,.3+.15*(sp-12))}
+    if(S.bp.length>1){const o=S.bp[sp];if(o!=null)bass(t,S.bs[bi]+o,S16*(S.dr==='half'?3.5:1.6),1)}else if(sp===0)bass(t,S.bs[bi],S16*15,.6);
+    if(sp===0)pad(t,ch,S16*16,1);arp(S.ar,ch,sp,t);
+    if(S.ld){const lp=Math.floor(bar/nb);if(sec==='end'||lp%2===1)S.ld.forEach(n=>{if(n[0]===bi&&n[1]===sp)lead(t,n[2],S16*n[3]*.95,1)})}}
+  function pump(){if(!C||!on||C.state!=='running')return;const ah=C.currentTime+.15;while(nextT<ah){try{play(step,nextT)}catch(e){}step++;nextT+=S16}}
+  function align(){const v=RC&&RC.v2;if(!v||!C)return;const now=performance.now(),q=RC2_B/4,n=Math.ceil((now-v.t0)/q+.4),tp=v.t0+n*q;let ct=null;
+    try{const o=C.getOutputTimestamp&&C.getOutputTimestamp();if(o&&o.performanceTime>0)ct=o.contextTime+(tp-o.performanceTime)/1000}catch(e){}
+    if(ct==null||!isFinite(ct))ct=C.currentTime+(tp-now)/1000-(C.outputLatency||C.baseLatency||0);step=n;nextT=Math.max(C.currentTime+.03,ct);g0=nextT-step*S16}
+  // 음원 곡들: 섹터(막)마다 곡의 한 부분(map → '곡.부분') · 부분 = {start 처음 들어갈 자리, loopStart~loopEnd 그 부분 반복, gain, key, hit 크게 터지는 자리}
+  //  넘김 모양 (사용자: "전반적으로 노래 전환이 좀 부드러운게 나을듯")
+  //   · 같은 곡 다른 부분: 다음 마디 첫 박(bar0·bb)에서 한 마디 동안 서로 겹쳐 바뀜(등가 크기 곡선, 필터 없음) — 박이 그대로 이어짐
+  //   · 부분에 cut이 있으면(등급 충격음처럼 '쾅' 들어와야 하는 곳): 다음 박에서 새 부분은 바로, 앞 소리는 먹먹해지며 xp초(부분에 xp가 있으면 그 값)
+  //     cut:'bar'면 다음 마디 첫 박에서 (등급 → 마무리: 오케스트라 두 부분이 길게 겹치면 뭉개져서 — 사용자: "노래 막 낑기는")
+  //   · 다른 곡: 다음 박에서 새 곡은 xi초에 걸쳐 올라오고, 앞 곡은 먹먹해지며(저역 통과 필터) xf초에 걸쳐 빠짐
+  //     부분에 xm(넘김 모양)이 있으면 그 모양으로 — long 길게 겹치기 · verb 울림으로 녹이기 · echo 메아리로 빠지기 (아래 sgLong·sgVerb·sgEcho)
+  //   · then이 있는 부분(마무리: 오케스트라가 원래 끝맺음으로 거의 잦아든 뒤): after초 들은 뒤 then 곡으로 넘어감 (박에 맞게 0.25초 일찍 부름)
+  //     넘어간 뒤 같은 장을 다시 부르면(소리 껐다 켜기 등) 앞 곡을 처음부터 다시 틀지 않고 then 곡 그대로 (TH)
+  //  멈췄다 다시 틀면 멈춘 자리부터 · 끊김 없는 반복(AudioBuffer loop) · 메모리: 지금 곡과 다음 곡만 풀어 둠 (폰에서 곡을 다 풀면 100MB 가까이라)
+  let SGbad=false,SC=null,WS='',ERR='',TH=null,XM='',VB=null;const SG={};
+  const tell=d=>{try{window.dispatchEvent(new CustomEvent('rc2bgm',{detail:d}))}catch(e){}}; // 곡 상태 알림 (시험판 단추가 받아서 보여 줌 · 배포본엔 받는 쪽 없음)
+  const songs=()=>{const S=RC2_BGM.songs||{};return Object.keys(S).length?S:RC2_BGM.src?{main:{src:RC2_BGM.src,vol:RC2_BGM.vol,bpm:RC2_BGM.bpm,beat0:RC2_BGM.beat0,key:RC2_BGM.key,loopStart:RC2_BGM.loopStart,loopEnd:RC2_BGM.loopEnd}}:{}};
+  const FM=()=>!SGbad&&Object.keys(songs()).length>0;
+  const tg=w=>{w=w||'';const i=w.indexOf('.');return i<0?{n:w,p:''}:{n:w.slice(0,i),p:w.slice(i+1)}};
+  const part=(n,p)=>{const x=songs()[n]||{},Q=x.parts;if(Q){const K=Object.keys(Q);if(K.length)return Q[p]||Q[K[0]]}return {start:x.start||0,loopStart:x.loopStart||0,loopEnd:x.loopEnd||0}};
+  const svol=(n,p)=>{const x=songs()[n]||{};return (x.vol||RC2_BGM.vol||.6)*(part(n,p).gain||1)};
+  const qs=n=>{const x=songs()[n]||{};return 60/(x.qbpm||x.bpm||120)}; // 넘길 때 맞추는 박 (드럼앤베이스처럼 화면 박이 반박자면 qbpm)
+  const posAt=(c,t)=>{let p=c.o+Math.max(0,t-c.st);if(c.le&&p>=c.le){const L=c.le-c.ls;if(L>0)p=c.ls+((p-c.ls)%L)}return p};
+  const keyCh=k=>{const m=/^([A-G])([#b]?)(m?)$/.exec(k||'');if(!m)return null;const n={C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0),r=60+((n%12)+12)%12-(n%12>4?12:0);return m[3]?[r,r+3,r+7]:[r,r+4,r+7]};
+  // 곡 받기: data: 주소(시험 파일)는 fetch 없이 바로 풂 — 앱 미리 보기처럼 fetch(connect-src)를 막는 곳에서도 나오게 · 보통 주소는 fetch
+  const sgBytes=s=>{const i=s.indexOf(',');if(s.slice(0,5)==='data:'&&i>0&&/;base64$/i.test(s.slice(0,i)))return new Promise((ok,no)=>setTimeout(()=>{try{const t=atob(s.slice(i+1)),u=new Uint8Array(t.length);for(let k=0;k<t.length;k++)u[k]=t.charCodeAt(k);ok(u.buffer)}catch(e){no(e)}},16));
+    return fetch(s).then(r=>{if(!r.ok)throw new Error('bgm '+r.status);return r.arrayBuffer()})};
+  function sgLoad(n){const x=songs()[n];if(!x)return Promise.reject(new Error('no song '+n));const st=SG[n]||(SG[n]={buf:null,ld:null,res:null});
+    if(st.buf)return Promise.resolve(st.buf);if(st.ld)return st.ld;const c=C;
+    st.ld=sgBytes(x.src).then(ab=>new Promise((ok,no)=>{const p=c.decodeAudioData(ab,ok,e=>no(e||new Error('decode')));if(p&&p.catch)p.catch(()=>{})})).then(b=>{st.buf=b;st.ld=null;return b},e=>{st.ld=null;ERR=n+' · '+((e&&(e.message||e.name))||e||'?');throw e});return st.ld}
+  // 등가 크기 곡선 (겹칠 때 소리 크기가 꺼지지 않게): 올라옴 b·sin / 빠짐 a·cos
+  const hold=(a,t)=>{try{if(a.cancelAndHoldAtTime)a.cancelAndHoldAtTime(t);else a.cancelScheduledValues(t)}catch(e){try{a.cancelScheduledValues(t)}catch(x){}}};
+  const ep=(a,b,inn,x0)=>{x0=x0||0;const c=new Float32Array(48);for(let i=0;i<48;i++){const x=x0+(1-x0)*i/47;c[i]=inn?b*Math.sin(x*Math.PI/2):a*Math.cos(x*Math.PI/2)}return c}; // x0: 곡선을 그 비율만큼 지난 자리부터 (눌러서 넘길 때 '곡 먼저'만큼 이미 넘어가던 것처럼)
+  // T(소리 시각)에 n곡 p부분을 o초 자리(없으면 부분 첫 자리)부터 · fi초에 걸쳐 올라옴(mode 'ep'면 등가 곡선) · 화면 박자는 실제로 바뀌는 순간에 맞춤
+  //  hpo={f,d}: 저음을 f Hz 아래로 막았다가 d초에 걸쳐 엶 (넘김 모양 long·verb·echo — 두 곡 저음이 겹치지 않게)
+  //  adv: 올라옴을 adv초 지난 자리부터 (곡 자리도 adv초 뒤) — 눌러서 넘길 때 '곡 먼저'를 대신함
+  function sgStart(n,p,T,fi,o,mode,hpo,adv){const x=songs()[n],st=SG[n];if(!x||!st||!st.buf||!C)return;const P=part(n,p),d=st.buf.duration,g=C.createGain(),src=C.createBufferSource();
+    T=Math.max(T||0,C.currentTime+.03);adv=adv>0&&fi>adv+.1?adv:0;if(o==null)o=(P.start||0)+adv;o=Math.min(Math.max(0,o),Math.max(0,d-.05));const v=Math.max(.001,svol(n,p)*(WS?1:.35));
+    if(mode==='ep'){g.gain.value=0;try{g.gain.setValueCurveAtTime(ep(0,v,true,adv/fi),T,Math.max(.05,(fi||.5)-adv))}catch(e){g.gain.setValueAtTime(.0001,T);g.gain.linearRampToValueAtTime(v,T+(fi||.5)-adv)}}
+    else{g.gain.setValueAtTime(.0001,T);g.gain.exponentialRampToValueAtTime(v,T+(fi||.04))}g.connect(MU);
+    const lf=C.createBiquadFilter();lf.type='lowpass';lf.frequency.value=18000;lf.Q.value=.5;lf.connect(g); // 빠질 때 먹먹하게
+    let hd=lf;if(hpo&&hpo.f>20){const a=Math.min(.9,adv/Math.max(.1,hpo.d)),f0=hpo.f*Math.pow(10/hpo.f,a);hd=C.createBiquadFilter();hd.type='highpass';hd.Q.value=.5;hd.frequency.value=f0;hd.frequency.setValueAtTime(f0,T);hd.frequency.exponentialRampToValueAtTime(10,T+Math.max(.1,hpo.d-adv));hd.connect(lf)}
+    src.buffer=st.buf;if(P.loopEnd){src.loop=true;src.loopStart=P.loopStart||0;src.loopEnd=P.loopEnd}src.connect(hd);src.start(T,o);
+    const me={n,p,src,g,lf,st:T,o,ls:P.loopStart||0,le:P.loopEnd||0,t0:T-o};SC=me;const ch=keyCh(P.key||x.key);if(ch)cur=ch;
+    const dl=(T-C.currentTime)*1000;if(dl>25)setTimeout(()=>{if(SC===me)sgSync()},dl);else sgSync();
+    // then: 이 부분을 after초 들은 뒤(멈췄다 다시 틀면 남은 만큼) 다음 곡으로 — 그때까지 이 부분이 그대로 나오고 있을 때만
+    if(P.then&&P.after>0){const left=P.after-Math.max(0,o-(P.start||0));if(left>0)setTimeout(()=>{if(SC===me&&on&&WS===n+'.'+p){TH={from:n+'.'+p,to:P.then};sgTo(P.then,{xf:P.thenXf,xi:P.thenXi})}},dl+Math.max(0,left-.25)*1000)}
+    tell({ok:true,n,p})}
+  // 같은 곡 부분끼리: T부터 D초 동안 등가 곡선으로 빠짐 (필터 없음 — 새 부분과 박이 같아서 섞여도 자연스러움)
+  function sgFade(D,T){if(!SC)return;const c=SC,t=Math.max(T||0,C.currentTime);SC=null;OLD={c,t0:t,until:t+D};const v0=Math.max(.0001,c.g.gain.value||svol(c.n,c.p));
+    hold(c.g.gain,t);try{c.g.gain.setValueCurveAtTime(ep(v0,0,false),t,D)}catch(e){try{c.g.gain.linearRampToValueAtTime(0,t+D)}catch(x){}}
+    try{c.src.stop(t+D+.05)}catch(e){}}
+  // 멈춤(keep이면 다시 틀 자리 기억) · T에 f초 동안 줄이며 끝냄 · blur면 먹먹해지며(18kHz → 300Hz) 천천히 빠짐 (섹터 넘김용)
+  function sgStop(f,T,keep,blur){if(!SC)return;const c=SC,st=SG[c.n],t=Math.max(T||0,C.currentTime);SC=null;if(blur)OLD={c,t0:t,until:t+(f||.25)*.4};if(keep&&st)st.res={p:c.p,pos:posAt(c,t)};f=f||.25;
+    hold(c.g.gain,t);
+    try{if(blur){c.g.gain.setTargetAtTime(.0001,t+.04,f/4.5);if(c.lf){hold(c.lf.frequency,t);c.lf.frequency.exponentialRampToValueAtTime(300,t+f*.8)}}
+      else c.g.gain.linearRampToValueAtTime(0,t+f)}catch(e){}
+    try{c.src.stop(t+f+.08)}catch(e){}}
+  // 다른 곡 넘김 모양 (부분의 xm · 곡 편집에서 고름 — 없으면 위 sgStop 먹먹하게 빨리)
+  //  long: 앞 곡이 F초 동안 등가 곡선으로 줄며 먹먹해지고(18kHz → 600Hz) · 새 곡은 같은 박에서 저음을 막았다가(700Hz) I초에 걸쳐 엶
+  //        사용자가 고름 (10.29 저녁, MVP 등급 → 결과 장: "같은노래 끝내고 넘어가는 느낌" → 후보 세 개 들어 보고 "길게 겹치기")
+  //  verb: 화면이 바뀐 박부터 한 박 동안 앞 곡을 큰 홀 울림(RT60 5초)에 보냄 → 앞 곡은 F초에 녹아 사라지고 울림만 잦아듦 · 새 곡은 그 0.25초 뒤 (박자 부딪힘 없음)
+  //  echo: 화면이 바뀐 박부터 두 박을 박자 메아리(한 박 되울림 · 되먹임 .58 · 점점 어둡게)에 보냄 → 두 박 뒤 앞 곡을 끊고 메아리만 잦아듦 · 그때 새 곡
+  function sgLong(F,T,adv){if(!SC)return;const c=SC,t=Math.max(T||0,C.currentTime);SC=null;OLD={c,t0:t,until:t+F*.85};const v0=Math.max(.0001,c.g.gain.value||svol(c.n,c.p));adv=adv>0&&F>adv+.3?adv:0;const R0=F-adv,f0=18000*Math.pow(600/18000,Math.min(.9,adv/(F*.9)));
+    hold(c.g.gain,t);try{c.g.gain.setValueCurveAtTime(ep(v0,0,false,adv/F),t,R0)}catch(e){try{c.g.gain.linearRampToValueAtTime(0,t+R0)}catch(x){}}
+    if(c.lf)try{hold(c.lf.frequency,t);c.lf.frequency.setValueAtTime(f0,t);c.lf.frequency.exponentialRampToValueAtTime(600,t+Math.max(.1,F*.9-adv))}catch(e){}
+    try{c.src.stop(t+R0+.05)}catch(e){}}
+  function vbus(){if(VB&&VB.c===C)return VB.i;const sr=C.sampleRate,rt=5,n=Math.ceil(rt*1.2*sr),b=C.createBuffer(2,n,sr),tau=rt/6.908,p0=Math.ceil(.02*sr);
+    for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let y=0;for(let i=p0;i<n;i++){const t=(i-p0)/sr,k=Math.min(.92,.25+t*.35);y=k*y+(1-k)*(Math.random()*2-1);d[i]=y*Math.exp(-t/tau)}} // 잡음 × 지수 감쇠 · 갈수록 어둡게
+    const cv=C.createConvolver();cv.normalize=true;cv.buffer=b;const fl=C.createBiquadFilter(),fh=C.createBiquadFilter(),o=C.createGain();fl.type='lowpass';fl.frequency.value=3500;fh.type='highpass';fh.frequency.value=130;o.gain.value=1.1;
+    cv.connect(fl);fl.connect(fh);fh.connect(o);o.connect(MU);VB={c:C,i:cv};return cv}
+  function sgVerb(T,W,F){if(!SC)return;const c=SC,t=Math.max(T||0,C.currentTime),u=t+W;SC=null;OLD={c,t0:u,until:u+F};const v=svol(c.n,c.p),v0=Math.max(.0001,c.g.gain.value||v);let bus=null;try{bus=vbus()}catch(e){}
+    if(bus&&c.lf){const s=C.createGain(),pk=v/.62;s.gain.value=0;c.lf.connect(s);s.connect(bus);
+      s.gain.setValueAtTime(0,t);s.gain.linearRampToValueAtTime(pk,u);s.gain.setValueAtTime(pk,u+.5);s.gain.linearRampToValueAtTime(0,u+1);setTimeout(()=>{try{s.disconnect()}catch(e){}},(u+1.6-C.currentTime)*1000)}
+    hold(c.g.gain,u);try{c.g.gain.setValueCurveAtTime(ep(v0,0,false),u,F)}catch(e){try{c.g.gain.linearRampToValueAtTime(0,u+F)}catch(x){}}
+    if(c.lf)try{hold(c.lf.frequency,u);c.lf.frequency.setValueAtTime(18000,u);c.lf.frequency.exponentialRampToValueAtTime(2500,u+F)}catch(e){}
+    try{c.src.stop(u+Math.max(F,1)+.1)}catch(e){}}
+  function sgEcho(T,B,nb,F){if(!SC)return;const c=SC,t=Math.max(T||0,C.currentTime),u=t+nb*B;SC=null;OLD={c,t0:u,until:u+F};const v=svol(c.n,c.p),v0=Math.max(.0001,c.g.gain.value||v);
+    if(c.lf){const s=C.createGain(),dl=C.createDelay(2),fb=C.createGain(),fl=C.createBiquadFilter(),fh=C.createBiquadFilter(),o=C.createGain();
+      dl.delayTime.value=Math.min(1.9,B);fb.gain.value=.58;fl.type='lowpass';fl.frequency.value=2400;fh.type='highpass';fh.frequency.value=160;o.gain.value=.8;
+      c.lf.connect(s);s.connect(dl);dl.connect(fl);fl.connect(fh);fh.connect(fb);fb.connect(dl);fh.connect(o);o.connect(MU);
+      s.gain.value=0;s.gain.setValueAtTime(0,t);s.gain.linearRampToValueAtTime(v,t+.02);s.gain.setValueAtTime(v,u+.02);s.gain.linearRampToValueAtTime(0,u+.1);
+      setTimeout(()=>{try{s.disconnect();fb.disconnect();o.disconnect()}catch(e){}},(u+7-C.currentTime)*1000)}
+    hold(c.g.gain,u);try{c.g.gain.setValueCurveAtTime(ep(v0,0,false),u,F)}catch(e){try{c.g.gain.linearRampToValueAtTime(0,u+F)}catch(x){}}
+    try{c.src.stop(u+Math.max(F,.12)+.05)}catch(e){}}
+  function sgVol(v,r){if(!SC)return;const t=Math.max(C.currentTime,SC.st);hold(SC.g.gain,t);try{SC.g.gain.linearRampToValueAtTime(v,t+r)}catch(e){}}
+  // 곡 순서(카드 순서대로) — 다음 곡은 미리 받아 두고, 안 쓰는 곡은 풀어 둔 소리를 버림
+  const order=()=>{const o=[],ad=n=>{if(n&&!o.includes(n))o.push(n)};((RC&&RC.cards)||[]).forEach(c=>{const t=tg(rc2Song(c));ad(t.n);const P=t.n&&songs()[t.n]&&part(t.n,t.p);if(P&&P.then)ad(tg(P.then).n)});return o}; // then 곡도 순서에 (미리 받아 둠)
+  function sgKeep(n){const o=order(),nx=o[o.indexOf(n)+1];Object.keys(SG).forEach(k=>{if(k!==n&&k!==nx&&SG[k].buf)SG[k].buf=null});if(nx)sgLoad(nx).catch(()=>{});
+    const Q=nx&&songs()[nx]&&songs()[nx].parts;if(Q&&Object.keys(Q).some(k=>Q[k]&&Q[k].xm==='verb'))setTimeout(()=>{try{if(C)vbus()}catch(e){}},400)} // 울림 넘김이 다음에 오면 울림(IR)을 미리 만들어 둠 — 넘기는 순간 화면이 멈칫하지 않게
+  // 넘길 시각: 같은 곡(cut 아님·cut:'bar')은 지금 곡의 다음 마디 첫 박, 그 밖은 다음 박 (lead초 뒤부터)
+  function snapT(n,p,lead){if(!SC)return null;const x=songs()[SC.n]||{},P=part(n,p),bar=SC.n===n&&(!P.cut||P.cut==='bar'),q=qs(SC.n),u=bar?q*(x.bb||4):q,g=SC.t0+(bar?(x.bar0||0):(x.beat0||0));
+    return g+Math.ceil((C.currentTime+lead-g)/u)*u}
+  // 섹터 바꾸기: '' = 표지(지금 곡을 작게) · 같은 부분 = 크기만 · 다른 부분 = 위 '넘김 모양'대로 · 못 받으면 합성 곡으로
+  function sgTo(w,op){WS=w;if(!on||!C)return;const {n,p}=tg(w);op=op||{};
+    if(!n){sgVol(Math.max(.001,(SC?svol(SC.n,SC.p):.6)*.35),1);return}
+    if(SC&&SC.n===n&&SC.p===p){if(SC.pre){SC.pre=0;return}sgVol(svol(n,p),.8);return} // 미리 시작한 넘김(pre)이면 그대로 둠
+    sgLoad(n).then(()=>{if(!on||WS!==w||(SC&&SC.n===n&&SC.p===p))return;const st=SG[n],P=part(n,p);let T=C.currentTime+.04,o=null,fi=.35,mode='',hpo=null,adv=0;
+      if(SC){const same=SC.n===n,x=songs()[SC.n]||{};T=op.at&&op.at>C.currentTime+.02?op.at:snapT(n,p,.06);
+        if(!same&&!op.pre&&P.lead>0&&(op.xm||P.xm)==='long')adv=Math.min(P.lead,1.5); // 눌러서 넘김(미리 시작 못 함): '곡 먼저'만큼 이미 넘어가던 것처럼
+        if(same&&!P.cut){const D=P.xs>0?P.xs:Math.min(2.2,qs(SC.n)*(x.bb||4));sgFade(D,T);fi=D;mode='ep'} // 같은 곡: 한 마디 겹침 (부분에 xs가 있으면 그 초)
+        else if(same){sgStop(P.xp||RC2_BGM.xp||.9,T,false,true);fi=.12}                        // 쾅 들어오는 부분 (cut:'bar'는 마디선에서)
+        else{const m=op.xm||P.xm||'',B=qs(SC.n);XM=m||'blur';mode='ep';                          // 다른 곡 (부분에 xf·xi가 있으면 그 초 — 곡 편집용 · xm = 넘김 모양)
+          if(m==='long'){const F=op.xf||P.xf||3;sgLong(F,T,adv);fi=op.xi||P.xi||2.4;hpo={f:700,d:fi*1.05}}
+          else if(m==='verb'){sgVerb(T,B,op.xf||P.xf||1.2);T+=B+.25;fi=op.xi||P.xi||2.6;hpo={f:400,d:fi*1.05}}
+          else if(m==='echo'){sgEcho(T,B,2,op.xf||P.xf||.3);T+=2*B;fi=op.xi||P.xi||1.6;hpo={f:400,d:fi*1.1}}
+          else{sgStop(op.xf||P.xf||RC2_BGM.xf||2.6,T,false,true);fi=op.xi||P.xi||RC2_BGM.xi||1.2}}}
+      else if(st.res&&st.res.p===p)o=st.res.pos;
+      st.res=null;sgStart(n,p,T,fi,o,mode,hpo,adv);if(op.pre&&SC&&SC.n===n)SC.pre=1;sgKeep(n)}).catch(()=>{if(on&&WS===w&&!SC){SGbad=true;on=false;tell({ok:false,n,err:ERR});run()}})}
+  // 화면 박자(도형 뜀·넘김)를 지금 곡 박자에 맞춤 (bpm·beat0이 있는 곡만 · 없으면 120BPM)
+  function sgSync(){const v=RC&&RC.v2,x=SC&&songs()[SC.n];if(!v||!x)return;if(!x.bpm){v.bl=0;S16=RC2_B/4/1000;return}const bl=60/x.bpm,y=SC.t0+(x.beat0||0);let pt=null;
+    try{const o=C.getOutputTimestamp&&C.getOutputTimestamp();if(o&&o.performanceTime>0)pt=o.performanceTime+(y-o.contextTime)*1000}catch(e){}
+    if(pt==null||!isFinite(pt))pt=performance.now()+(y-C.currentTime+(C.outputLatency||C.baseLatency||0))*1000;v.t0=pt;v.bl=bl*1000;S16=bl/4;g0=y}
+  function fade(to,s){const t=C.currentTime;M.gain.cancelScheduledValues(t);M.gain.setValueAtTime(M.gain.value,t);M.gain.linearRampToValueAtTime(to,t+s)}
+  function run(){if(!rc2SndOn()||!RC||RC.paused||RC.sh||document.hidden)return;if(!mk())return;if(C.state==='suspended')C.resume().catch(()=>{});
+    if(FM()){if(on)return;on=true;fade(.6,.12);const n=WS;sgTo(n);return}
+    if(on)return;on=true;align();fade(.6,.12);clearInterval(iv);iv=setInterval(pump,25);pump()}
+  function halt(){if(!C||!on)return;on=false;clearInterval(iv);iv=0;fade(0,.2);if(SC)sgStop(.2,0,true);const c=C;setTimeout(()=>{if(C===c&&!on&&c.state==='running')c.suspend().catch(()=>{})},350)}
+  return {
+    live:()=>!!(C&&on&&C.state==='running'&&(!FM()||SC)),barOff:()=>FM()?0:boff,
+    prime(){if(rc2SndOn()&&mk()){if(C.state==='suspended')C.resume().catch(()=>{});if(FM()&&(!RC||RC.i<=0)){const o=order();if(o[0])sgLoad(o[0]).catch(()=>{})}}}, // 결산 열기를 누른 순간(사용자 동작) 미리 만들어 둠 · 첫 곡은 표지에서만 미리 받아 둠 (중간에 소리를 켤 땐 안 받음)
+    rewind(){TH=null;Object.keys(SG).forEach(k=>{if(SG[k])SG[k].res=null})}, // 처음부터 다시 보기: 섹터마다 부분 첫 자리부터 (지금 나오는 곡은 그대로)
+    // 저절로 넘길 때: 다음 장이 다른 부분이면 곡이 바뀌는 시각(화면 시각 ms) — 그 0.11초 전에 넘기면 곡도 그 마디선·박에서 바뀜
+    //  소리 처리 시각(currentTime) 기준: 들리는 시각(출력 지연 포함)으로 재면 폰·블루투스처럼 지연이 큰 기기에서
+    //  넘기는 순간 이미 마디선을 지나 곡이 한 마디(최대 1.9초) 늦게 바뀌었음 → 화면이 출력 지연만큼 먼저 바뀌는 쪽이 나음
+    // '곡 먼저'(다음 장 곡 부분의 lead초 — 곡 편집): 저절로 넘길 때 장이 바뀌기 lead초쯤 전에 곡 넘김을 시작해 두고 장은 그 뒤 박(lead에 가까운 박 수)에 바꿈
+    //  영화 J컷처럼 소리가 화면보다 살짝 먼저 (사용자: "조금만 타이밍 앞당기면 좋을듯 한 0.5초?") · 돌려주는 값 = 장을 바꿀 화면 시각(ms) · 곡이 안 풀렸으면 null(보통 넘김)
+    lead(w){if(!FM())return 0;const {n,p}=tg(w);if(!n||!songs()[n])return 0;const P=part(n,p);return P&&P.lead>0?P.lead:0},
+    pre(w){if(!C||!on||!SC||C.state!=='running'||!FM())return null;const {n,p}=tg(w);if(!n||(SC.n===n&&SC.p===p))return null;const L=part(n,p).lead||0,st=SG[n];if(!(L>0)||!st||!st.buf)return null;
+      const T0=snapT(n,p,.12);if(T0==null)return null;const B=qs(SC.n),k=Math.max(1,Math.round(L/B));sgTo(w,{at:T0,pre:1});return performance.now()+(T0+k*B-C.currentTime)*1000},
+    snapAt(w){if(!C||!on||!SC||C.state!=='running'||!FM())return null;const {n,p}=tg(w);if(!n||(SC.n===n&&SC.p===p))return null;const t=snapT(n,p,.25);if(t==null)return null;
+      return performance.now()+(t-C.currentTime)*1000},
+    // 지금 부분의 '크게 터지는 자리'까지 남은 시간(ms)과 한 박(ms) — 등급 공개를 곡의 클라이맥스 첫 박에 맞출 때
+    hitIn(){if(!C||!on||!SC||C.state!=='running')return null;const P=part(SC.n,SC.p);if(!(P.hit>=0)||P.hit<SC.o)return null;const t=SC.st+(P.hit-SC.o);if(t<C.currentTime)return null;
+      let pt=null;try{const o=C.getOutputTimestamp&&C.getOutputTimestamp();if(o&&o.performanceTime>0)pt=o.performanceTime+(t-o.contextTime)*1000}catch(e){}
+      if(pt==null||!isFinite(pt))pt=performance.now()+(t-C.currentTime+(C.outputLatency||C.baseLatency||0))*1000;return {ms:pt-performance.now(),beat:qs(SC.n)*1000}},
+    go(s,n){want=s||'';n=n||'';if(TH){if(n===TH.from)n=TH.to;else if(n!==TH.to)TH=null} // then으로 넘어간 장을 다시 부르면 then 곡 그대로
+      if(FM()){if(on)sgTo(n);else{WS=n;if(WS)run()}return}if(want||on)run()},run,halt,
+    duck(d){if(!C)return;const t=C.currentTime;LP.frequency.cancelScheduledValues(t);LP.frequency.setValueAtTime(LP.frequency.value,t);LP.frequency.exponentialRampToValueAtTime(d?650:20000,t+.18);
+      MU.gain.cancelScheduledValues(t);MU.gain.setValueAtTime(MU.gain.value,t);MU.gain.linearRampToValueAtTime(d?.5:.8,t+.18)},
+    close(){if(!C)return;const c=C;try{fade(0,.25)}catch(e){}try{if(SC)SC.src.stop(c.currentTime+.3)}catch(e){}SC=null;WS='';TH=null;SGbad=false;Object.keys(SG).forEach(k=>delete SG[k]);clearInterval(iv);iv=0;on=false;C=null;sec='';want='';setTimeout(()=>{try{c.close()}catch(e){}},400)},
+    card(){if(!C)return;const o=CB,t=C.currentTime;try{o.gain.setValueAtTime(o.gain.value,t);o.gain.linearRampToValueAtTime(0,t+.04);setTimeout(()=>{try{o.disconnect()}catch(e){}},200)}catch(e){}CB=C.createGain();CB.connect(FX)}, // 장이 바뀌면 그 장 효과음(틱·뽁)은 끊음
+    sfx(n,a){if(!ok()||C.state!=='running')return;const t=C.currentTime+.012,D0=CB;try{
+      const h=hxAt(t+.15,n==='wipe'?'new':''),P=pcsOf(h),pal=palOf(h.n),B=(dest,mul)=>bus(dest,h,pal,mul),u32=gu(8,h),u16=gu(4,h);switch(n){
+      // 막이 바뀔 때: 공통 '슉' + 새 막 곡 화음 으뜸음에 맞춘 낮은 쿵 + 막마다 다른 꼬리 (새 막 곡 화음·악기 — 보스 베기 · 돈 짤랑 · 기록 똑똑 · 물욕 반짝 · 사람 부풂 · 마무리 심벌)
+      case 'wipe':{const F=B(FX),f=nzs(t,.55,'bandpass',R(220,380),1.1,vca(t,.2,.12,0,.36,pn(F,R(-.3,.3))));f.frequency.exponentialRampToValueAtTime(R(2800,4200),t+.42);
+        thump(t+.06,P,.26,F,.42,95);const T0=t+.16;
+        if(a==='money')vo(P,84,103).slice(0,5).forEach((m,i)=>bellP(T0+i*u32*.6,m,R(.45,.7),F,.9,pal));
+        else if(a==='rec')vo(P,72,86).slice(0,2).forEach((m,i)=>pluckP(T0+.04+i*u16*.6,m,.7,F,.25,pal));
+        else if(a==='loot')vo(P,84,107).slice(0,6).forEach((m,i)=>bellP(t+.1+i*u32*.6,m,.4,F,1.2,pal));
+        else if(a==='ppl')padSwell(t,vo(P,60,74).slice(0,3),F,pal);
+        else if(a==='end'||a==='tier')nzs(t,.62,'highpass',R(3000,5000),.5,vca(t,.11,.5,0,.15,F));
+        else nzs(t+.05,.12,'bandpass',R(700,1100),1,vca(t+.05,.2,.002,0,.1,F));break}
+      // 같은 막에서 넘길 때: 올라가거나 내려가는 '슥' (가끔 지금 화음 한 음) — 예전엔 곡보다 23dB 작아 거의 안 들렸음
+      case 'swish':{const F=B(FX,1.8),up=Math.random()<.6,f=nzs(t,.26,'bandpass',up?R(600,1000):R(2400,3200),R(1.1,1.8),vca(t,R(.08,.12),.06,0,.17,pn(F,R(-.4,.4))));f.frequency.exponentialRampToValueAtTime(up?R(2400,3400):R(500,800),t+.2);
+        if(Math.random()<.5)bellP(gq(t+.1,4,.08),pk(vo(P,84,96)),.4,F,.5,pal);break}
+      // 숫자가 멈출 때 '쾅' (곡을 살짝 눌러 펌프) + 막마다 다른 울림 (지금 화음 · 곡 악기)
+      case 'slam':{const F=B(D0,.75);mduck(t,2.5,.3);thump(t,P,.8,F,.3,125);nzs(t,.28,'lowpass',R(2000,2800),.7,vca(t,.24,.001,0,.24,F));
+        if(a==='money'){vo(P,84,103).slice(0,6).forEach((m,i)=>bellP(t+i*u32*.4,m,R(.55,.85),F,1.1,pal));nzs(t,.25,'highpass',6000,.6,vca(t,.07,.002,0,.22,F))}
+        else if(a==='loot')vo(P,84,98).slice(0,3).forEach((m,i)=>bellP(t+i*.03,m,.8,F,1.5,pal));
+        else if(a==='rec')vo(P,72,86).slice(0,3).forEach(m=>pluckP(t,m,.75,F,.4,pal));
+        else if(a==='ppl')stabP(t,vo(P,58,72).slice(0,3),.4,F,pal);
+        else stabP(t,vo(P,70,84).slice(0,3),.32,F,pal);break}
+      case 'hit':{const F=B(D0,.85);thump(t,P,.5,F,.22,112);nzs(t,.14,'bandpass',R(1300,1900),.9,vca(t,.18,.001,0,.12,F));pluckP(t,pk(vo(P,72,86)),.8,F,.22,pal);break}
+      case 'ding':{const F=B(D0),u=gq(t,4,.09);vo(P,84,100).slice(0,4).forEach((m,i)=>bellP(u+i*u32,m,R(1,1.2),F,1.3,pal));break}
+      case 'bonk':{const F=B(D0),L=vo(P,60,72),m1=L[L.length-1];pluckP(t,m1,.8,F,.22,pal);const u=t+.13,f=mtof(m1-5),o=osc('triangle',f,u,.24,vca(u,.11,.002,0,.2,F));o.frequency.exponentialRampToValueAtTime(f*.84,u+.2);break}
+      case 'reveal':{const F=B(D0),u=gq(t,4,.09),L=vo(P,84,98);bellP(u,L[0],1,F,1.2,pal);bellP(u+u16,pk(L),.7,F,1.2,pal);break}
+      case 'open':{const F=B(D0,.85);mduck(t,3,.35);crash(t,1.4,F);vo(P,84,108).slice(0,7).forEach((m,i)=>bellP(t+i*u32*.6,m,R(.8,1),F,1.8,pal));thump(t,P,.55,F,.5,110);break}
+      case 'stamp':{const F=B(D0,.85);mduck(t,2,.22);thump(t,P,.7,F,.18,95);nzs(t,.1,'bandpass',R(650,950),1,vca(t,.2,.001,0,.08,F));break}
+      // MVP 등급 한 칸씩: 지금 화음 음을 아래부터 한 칸씩 (rc2Cube가 곡 박에 맞춰 부름) — 예전엔 칩튠 펄스 + 화음 밖 음이 많았음
+      case 'up':{const F=B(D0,2.4),L=vo(P,67,98),s=a||0,m=s?(L.find(x=>x>upM)??vo(P,upM+1,upM+13)[0]):L[0];upM=m;const u=gq(t,4,.09);pluckP(u,m,.85,pn(F,s%2?.2:-.2),.36,pal);bellP(u,m+12,.5,F,.6,pal);break}
+      case 'tier':{const g=a||0,F=B(D0);mduck(t,g>=3?3:1.5,.4);if(g>=3)crash(t,1,F);const L=vo(P,74,100);(g>=3?L.slice(0,7):L.slice(0,3)).forEach((m,i)=>bellP(t+i*u32,m,g>=3?.9:.6,F,1.6,pal));if(g>=2)stabP(t+.02,vo(P,60,76).slice(0,4),.6,F,pal);break}
+      // 마무리 축하: 새 곡(로파이) 박에 맞춰 화음 음을 차례로 올라가고 마지막에 화음 — 예전: 다장조 금관 스탭 고정(넘김 중인 MVP 곡과 부딪힘 · 박도 안 맞음)
+      case 'fan':{const F=B(D0,1.6),u=gq(t,4,.2);let lo=67;for(let i=0;i<6;i++){const tt=u+i*u16,L=vo(pcsAt(tt),lo,lo+12),m=L[0];bellP(tt,m,.7+.05*i,F,1.4,pal);lo=m+1}const e=u+6*u16;stabP(e,vo(pcsAt(e),55,72).slice(0,4),.9,F,pal);crash(e,.7,F);break}
+      case 'sparkle':{const F=B(D0),u=gq(t,8,.06),L=vo(P,84,104);[0,1,2].forEach(i=>bellP(u+i*u32*R(.9,1.1),pk(L),R(.4,.6),pn(F,R(-.4,.4)),.8,pal));break}}}catch(e){if(window.__rc2dbg)console.error('rc2 sound',e)}},
+    // 슬롯 숫자: 딸깍딸깍 — 지금 화음 음을 따라 올라가고, 끝으로 갈수록 느려짐 (슬롯이 멈추듯) · 곡 32분 칸에 · 소리마다 좌우·세기 조금씩
+    ticks(ms,du){if(!ok()||C.state!=='running')return;const t0=C.currentTime+ms/1000,D=Math.max(.2,du/1000),h=hxAt(t0),pal=palOf(h.n),F=bus(CB,h,pal),u=gu(8,h);let x=0,i=0,last=-1; // du는 ms (예전엔 초와 비교해 40번을 다 채우며 3초 가까이 — 숫자 '쾅' 뒤까지 딸깍였음)
+      while(x<D&&i<40){const p=x/D,t=Math.max(gq(t0+x,8,.03),last+u*.9),S=vo(pcsAt(t),72,96),m=S[Math.min(S.length-1,Math.floor(p*S.length))];last=t;
+        try{blip(t,m,R(.8,1),pn(F,R(-.25,.25)),pal);if(i%2===0)tick(t,1,F,pal)}catch(e){if(window.__rc2dbg)console.error('rc2 sound',e)}
+        x+=Math.max(u*.9,R(.055,.08)*(1+p*.7));i++}},
+    // 아이콘 뽁: 지금 화음 음을 차례로 올라감 (장마다 이어서) · 박에 붙임
+    pops(ms){if(!ok()||C.state!=='running')return;const t0=C.currentTime,h=hxAt(t0+.3),pal=palOf(h.n),F=bus(CB,h,pal,2.6);
+      ms.forEach((x,i)=>{const t=gq(t0+x/1000+.02,4,.07),S2=vo(pcsAt(t),84,100),m=S2[(i+pi)%S2.length];try{blip(t,m,R(.9,1.1),pn(F,R(-.35,.35)),pal,true)}catch(e){if(window.__rc2dbg)console.error('rc2 sound',e)}});pi+=ms.length},
+    // 잔디: 그 주에 잡은 날 수만큼 높은 음 (지금 화음) · 너무 붙은 음은 건너뜀
+    grass(cols){if(!ok()||C.state!=='running')return;const t0=C.currentTime,h=hxAt(t0+.5),pal=palOf(h.n),F=bus(CB,h,pal);let last=-1;
+      cols.forEach(([ms,n])=>{const t=gq(t0+ms/1000+.02,8,.04);if(!n||t-last<.06)return;last=t;
+        const S2=vo(pcsAt(t),84,100);try{pluckP(t,S2[Math.min(S2.length-1,n-1)],.45+.08*n,pn(F,R(-.3,.3)),R(.18,.26),pal)}catch(e){if(window.__rc2dbg)console.error('rc2 sound',e)}})},
+    _mute(m){if(!C)return;try{if(m==='music')MU.disconnect();if(m==='sfx')FX.disconnect()}catch(e){}}, // 시험용: 효과음만·곡만 녹음
+    _s:()=>({sc:SC&&SC.n,pt:SC&&SC.p,st:SC&&SC.st,t0:SC&&SC.t0,ctx:C&&C.currentTime,ws:WS,th:TH&&TH.to,xm:XM,on,bad:SGbad,err:ERR,kept:Object.keys(SG).filter(k=>SG[k].buf),bl:RC&&RC.v2&&RC.v2.bl,cur}), // 시험용: 지금 곡 상태
+    // 시험용: 구간 목록을 차례로 (구간마다 sec초) 오프라인으로 그려 AudioBuffer로 — 소리 크기·잘림 확인
+    async _off(list,sec1){const K=[C,M,MU,PM,FX,CB,LP,DL,NZ,PW,PAD,BAS,step,nextT,sec,want,s0,boff,on,cur];const n=list.length*sec1+2,OC=new OfflineAudioContext(2,Math.ceil(44100*n),44100);
+      mk(OC);M.gain.value=.6;sec='';want='';step=0;let t=.05;for(let gs=0;t<n-1.5;gs++,t+=S16){want=list[Math.min(list.length-1,Math.floor(t/sec1))]||'';try{play(gs,t)}catch(e){}}
+      const buf=await OC.startRendering();[C,M,MU,PM,FX,CB,LP,DL,NZ,PW,PAD,BAS,step,nextT,sec,want,s0,boff,on,cur]=K;return buf},
+    roll(du){if(!ok()||C.state!=='running')return;const t0=C.currentTime+.02;let x=0,i=0;while(x<du&&i<80){const t=t0+x;try{nzs(t,.06,'bandpass',R(1700,2300),.8,vca(t,(.05+.12*(x/du))*R(.8,1.1),.001,0,.05,pn(CB,R(-.2,.2))))}catch(e){if(window.__rc2dbg)console.error('rc2 sound',e)}x+=Math.max(.035,.11-.08*(x/du))*R(.9,1.1);i++}}}})();
+
+/* ---------- 카드 (v2) ---------- */
+// 제목 낱말마다 올라오기 (글자만 · <br> 가능)
+function rc2K(s,i0){let w=i0||0;return String(s).split(/(<br>)/).map(seg=>seg==='<br>'?'<br>':seg.split(/(\s+)/).map(x=>!x||/^\s+$/.test(x)?x:`<span class="r2-w"><i style="--w:${w++}">${x}</i></span>`).join('')).join('')}
+// 슬롯 숫자: 높은 자리부터 멈추고 일의 자리가 마지막 (멈추면 '쾅')
+function rc2OdS(s,dl){s=String(s);dl=dl==null?380:dl;const ds=[...s].filter(c=>/\d/.test(c)).length;let k=0,mx=0;
+  const h=[...s].map(ch=>{if(!/\d/.test(ch))return `<span class="od-s">${esc(ch)}</span>`;const v=+ch,r=ds-1-k,cy=r<=1?2:1,du=Math.round(640+150*(ds-1-r)+(r===0?140:0));k++;mx=Math.max(mx,du);
+    return `<span class="od-d" style="--t:${cy*10+v};--du:${du}ms"><span class="od-r">${'0123456789'.repeat(cy+1).split('').map(x=>`<span>${x}</span>`).join('')}</span></span>`}).join('');
+  return `<span class="od" data-dl="${dl}" data-du="${mx}" style="--dl:${dl}ms" role="img" aria-label="${esc(s)}">${h}</span>`}
+const rc2Od=(n,dp,dl)=>rc2OdS(dp?(+n).toFixed(dp):Math.round(+n||0).toLocaleString('en-US'),dl);
+const rc2BigE=(v,dl)=>{v=v||0;if(v<1e8)return `${rc2Od(Math.round(v/1e4),0,dl)}<small>만</small>`;const k=Math.round(v/1e8),j=Math.floor(k/1e4),e=k%1e4;
+  return j?`${rc2Od(j,0,dl)}<small>조</small>${e?`<span class="r2-sp"></span>${rc2Od(e,0,dl)}<small>억</small>`:''}`:`${rc2Od(e,0,dl)}<small>억</small>`};
+function rc2Shuf(a,seed){a=a.slice();let s=(seed|0)||7;for(let i=a.length-1;i>0;i--){s=(s*9301+49297)%233280;const j=Math.floor(s/233280*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function rc2Cards(X,ro){if(!ro||typeof ro!=='object')ro={noL:!!ro};const V=X&&X.cs?X:rcView(X,{mode:'app'}),noL=!!ro.noL,view=ro.mode==='view';
+  const C=[],add=(k,act,dur,html,o)=>C.push({k,act,dur,html,...(o||{})}),bn=(id,df)=>`${esc(rcBN(id))}${df&&DKO[df]?` <small>${DKO[df]}</small>`:''}`,cv=i=>V.cs[i]||{n:''},K=rc2K,A=rcA,Od=rc2Od;
+  const pct=(a,b)=>(b?a/b*100:0).toFixed(1),pd=(i,b0,g)=>`--pd:${Math.round(b0+i*g)}ms`,num=n=>(+n||0).toLocaleString('en-US');
+  const asof=V.asof?`<div class="rc-asof"${A(6)}>${view?`${md(V.real)}까지의 기록이에요`:`${md(V.real)} 기준 · 남은 날 기록도 계속 더해져요`}</div>`:'';
+  const faces=(n,S)=>V.chars.slice(0,n).map((o,i)=>`<span class="rc-av" style="--j:${i}">${rcAva(cv(o.ci),S)}</span>`).join('')+(V.nC>n?`<span class="rc-av more" style="--j:${n}">+${V.nC-n}</span>`:'');
+  const names=V.chars.slice(0,3).map(o=>esc(cv(o.ci).n)).join(' · ')+(V.nC>3?` 외 ${V.nC-3}명`:'');
+  // 표지 (넘김 없음: 눌러서 시작 — 이때 소리도 켜짐)
+  add('cover','start',0,`<div class="r2-cover"><div class="r2-yr" role="img" aria-label="${V.Y}">${[...String(V.Y)].map((d,i)=>`${i===2?'<br>':''}<span style="--j:${i}">${d}</span>`).join('')}</div>
+    <div class="r2-t">${K('메푸리 결산',1)}</div><div class="rc-avs"${A(3)}>${faces(6,50)}</div>
+    <div class="r2-sub"${A(4)}>${names}<br>${V.isFirst?`${md(V.d1)}부터 `:'올해 '}<b>${V.span.length}주</b> 동안의 보스 기록</div>${asof}</div>
+    <div class="r2-go"${A(6)}><span class="r2-gpl">${RC2_I.play}</span><span><b>눌러서 시작</b><small>소리가 나요 · 오른쪽 위 단추로 끄고 켜요</small></span></div>`);
+  if(V.mini){
+    add('mini','end',0,`<div class="r2-h">${K(`${V.Y}년 기록은`)}</div><div class="r2-hero">${Od(V.nK)}<span class="r2-u">번</span></div>
+      <div class="r2-sub"${A(3)}>${V.Y+1} 결산에서 제대로 보여 드릴게요.<br>내년에도 메푸리에 차곡차곡 적어 주세요!</div>${asof}
+      <div class="rc-endb"${A(5)}>${view?'<a class="rc-cta" href="/">나도 결산 보기 · 메푸리 열기</a>':''}<button type="button" class="rc-again" data-rc="again">처음부터 다시 보기</button></div>`);
+    return C}
+  // 첫 기록
+  if(V.isFirst&&V.first){const F=V.first;add('first','start',6000,`<div class="r2-h">${K('메푸리에 처음 적은 날')}</div>
+    <div class="r2-hero r2-date">${rc2OdS(md(F.d))}<span class="r2-u">${rcDow(F.d)}요일</span></div>
+    <div class="r2-boss"${A(3)}>${rcBI(F.id)}<div><b>${bn(F.id,F.diff)}</b><span>${esc(cv(F.ci).n)}</span></div></div>
+    <p class="r2-say"${A(4)}>여기서부터 시작됐어요</p><div class="rc-note"${A(5)}>그날부터 ${V.span.length}주 동안 함께했어요</div>`)}
+  // 올해 잡은 보스 (+ 길게 누르면 멈춰요 힌트 한 번)
+  {const hint=ro.hint===undefined?(!view&&typeof st!=='undefined'&&!(st.tips&&st.tips.rch)):!!ro.hint,pw=V.nK/Math.max(1,V.span.length),pr=pw>=10?Math.round(pw):+pw.toFixed(1);
+    const say=pw>=20?`한 주에 ${pr}마리꼴. 쉬는 날이 있긴 했나요?`:pw>=6?`한 주에 ${pr}마리꼴, 꾸준했어요`:'한 마리 한 마리 다 적어 뒀어요';
+    add('kills','boss',7500,`<div class="r2-h">${K(V.isFirst?'그 뒤로 잡은 보스':'올해 잡은 보스')}</div><div class="r2-hero">${Od(V.nK)}<span class="r2-u">마리</span></div>
+    <p class="r2-say"${A(3)}>${say}</p>
+    <div class="r2-kt"${A(4)}>${[['W','주간'],['D','일간'],['M','월간']].filter(([t])=>V.kills[t]).map(([t,l])=>`<span>${l} <b class="num">${num(V.kills[t])}</b></span>`).join('')}</div>
+    <div class="r2-wall">${V.wall.slice(0,12).map((o,i)=>`<span class="rc-pop" style="${pd(i,1900,125)}">${rcBI(o.id)}<b class="num">${o.n}</b></span>`).join('')}</div>
+    <div class="rc-note"${A(6)}>만난 보스 ${V.nWall}종 · 같은 보스도 캐릭터마다 따로 셌어요</div>${hint?'<div class="rc-hint">길게 누르면 멈춰요</div>':''}`,{hint})}
+  const tb=V.topBoss,topOk=tb.length&&(!V.short||tb[0].n>=3);
+  // 맞혀 보기: 제일 자주 만난 보스 (주간 보스·난이도 위 3개 중에서)
+  if(topOk&&tb.length>=3){const ord=rc2Shuf([0,1,2],V.Y*7+tb[0].n),qa=ord.indexOf(0),t0=tb[0];
+    add('quiz','boss',11000,`<div class="r2-h">${K('올해 제일 자주 만난 보스는?')}</div>
+      <div class="r2-quiz">${ord.map((j,i)=>{const b=tb[j];return `<button type="button" class="r2-opt" data-rc2="q" data-q="${i}" style="--i:${i}">${rcBI(b.id)}<span class="nm">${bn(b.id,b.diff)}</span><span class="r2-mk"><span class="r2-yes">정답</span><span class="r2-no">아쉬워요</span></span></button>`}).join('')}</div>
+      <p class="r2-qh"${A(5)}>눌러서 골라 봐요 · 7초 뒤에 정답이 나와요</p>
+      <p class="r2-qa"><span class="r2-yes">맞혔어요! </span>${esc(rcBN(t0.id))} ${DKO[t0.diff]||''}, 올해 <b>${t0.n}번</b> 만났어요</p>
+      <div class="rc-note"${A(6)}>주간 보스로 셌어요</div>`,{rev:7000,qa})}
+  // 제일 많이 만난 보스 (3 → 2 → 1 순서로 공개)
+  if(topOk){const n=tb.length,t0=tb[0],ra=t0.n/Math.max(1,V.span.length),T=r=>r===1?.5+(n-1)*.6+.25:.5+(n-r)*.6;
+    const say=ra>=1.5?`한 주에 ${Math.round(ra)}번꼴로 만났어요`:ra>=.8?'거의 매주 봤네요':`올해 ${t0.n}번 만났어요`;
+    add('top','boss',8500,`<div class="r2-h">${K('제일 자주 만난 보스')}</div>
+      <div class="r2-top1 rc-seq" style="--sq:${T(1).toFixed(2)}s">${rcBI(t0.id)}<div><div class="n">${esc(rcBN(t0.id))}</div><div class="m">${DKO[t0.diff]||''} · <b class="num">${t0.n}번</b></div></div></div>
+      <p class="r2-say rc-seq" style="--sq:${(T(1)+.35).toFixed(2)}s">${say}</p>
+      <div class="r2-rank">${tb.slice(1).map((b,i)=>`<div class="rc-seq" style="--sq:${T(i+2).toFixed(2)}s"><em class="num">${i+2}</em>${rcBI(b.id)}<span>${bn(b.id,b.diff)}</span><b class="num">${b.n}번</b></div>`).join('')}</div>`,
+      {hits:tb.slice(1).map((_,i)=>T(i+2)).concat([T(1)])})}
+  // 제일 바빴던 하루
+  if(V.busy.n>=3)add('busy','boss',7000,`<div class="r2-h">${K('제일 바빴던 하루')}</div><div class="r2-hero r2-date">${rc2OdS(md(V.busy.d))}<span class="r2-u">${rcDow(V.busy.d)}요일</span></div>
+    <p class="r2-say"${A(3)}>이날 하루에만 <b>${V.busy.n}번</b> 잡았어요</p>
+    <div class="r2-chips">${V.busy.bosses.slice(0,10).map((o,i)=>`<span class="rc-pop" style="${pd(i,1700,125)}">${rcBI(o.id)}${esc(rcBN(o.id))}${o.n>1?` <b class="num">×${o.n}</b>`:''}</span>`).join('')}</div>
+    <div class="rc-note"${A(6)}>주간·월간 보스로 셌어요</div>`);
+  // 보스 효율 (돈 막으로 넘어가는 다리)
+  if(!V.short&&V.eff.length){const e0=V.eff[0];add('eff','money',6500,`<div class="r2-h">${K('한 번 잡을 때 제일 쏠쏠했던 보스')}</div>
+    <div class="r2-top1"${A(2)}>${rcBI(e0.id)}<div><div class="n">${esc(rcBN(e0.id))}</div><div class="m">${DKO[e0.diff]||''} · 한 번에</div></div></div>
+    <div class="r2-hero md">${rc2BigE(e0.avg,650)}</div>
+    <div class="r2-rank"${A(5)}>${V.eff.slice(1).map((b,i)=>`<div><em class="num">${i+2}</em>${rcBI(b.id)}<span>${bn(b.id,b.diff)}</span><b class="num">${rcE(b.avg)}</b></div>`).join('')}</div>
+    <div class="rc-note"${A(6)}>${noL||!V.loot?'결정을':'결정과 물욕을 더해서'} 잡은 횟수로 나눴어요 · 3번 이상 잡은 주간 보스</div>`)}
+  // 올해 번 돈 (절정 1)
+  {const lab=`${V.isFirst?`${V.span.length}주 동안`:'올해'} ${noL?'결정으로':'보스로'} 번 돈`,mx=Math.max(1,...V.series.map(o=>o.v)),N=V.series.length;
+    add('money','money',10000,`<div class="r2-h">${K(lab)}</div><div class="r2-hero money${V.tot>=1e12?' long':''}">${rc2BigE(V.tot)}</div>
+    ${!noL&&V.loot>0?`<div class="rc-bar"${A(3)}><i class="cr" style="width:${pct(V.crys,V.tot)}%"></i><i class="lt" style="width:${pct(V.loot,V.tot)}%"></i></div><div class="rc-leg"${A(3)}><span><i class="cr"></i>결정 <b class="num">${rcE(V.crys)}</b></span><span><i class="lt"></i>물욕 <b class="num">${rcE(V.loot)}</b></span></div>`:''}
+    ${V.short?'':`<div class="rc-kv"${A(4)}><div>주 평균<b class="num">${rcE(V.tot/V.span.length)}</b></div><div>제일 많이 번 주<b class="num">${md(V.best.w)} ~ ${md(sxAdd(V.best.w,6))} · ${rcE(V.best.v)}</b></div></div>`}
+    <div class="rc-spark">${V.series.map((o,i)=>`<i class="${o.w===V.best.w?'on':''}" style="height:${Math.max(3,o.v/mx*100).toFixed(1)}%;--d:${Math.round(i*Math.min(40,900/N))+1900}ms"></i>`).join('')}</div>
+    <div class="rc-spl"${A(6)}><span>${md(V.span[0])} 주</span><span>주마다 번 돈</span><span>${md(V.span[V.span.length-1])} 주</span></div>`)}
+  // 그 돈이면
+  if(V.buy.length){const t=rcE(V.tot);add('buy','money',8500,`<div class="r2-h">${K(`${t}${rcIga(t.replace(/\s+$/,''))} 살 수 있는 것`)}</div>
+    <div class="r2-buy">${V.buy.map((o,i)=>{const n=V.tot/1e8/o.p;return `<div${A(1+i)}>${rcIco(o.n)}<span>${esc(o.n)}<small class="num">개당 ${rcE(o.p*1e8)}</small></span><b>${rc2Od(n<10?+n.toFixed(1):Math.floor(n),n<10?1:0,600+i*320)}<small>개</small></b></div>`}).join('')}</div>
+    <div class="rc-note"${A(5)}>${view?'만든 날 메푸리 시세 기준':'지금 메푸리 시세 기준'} · 재미로 봐 주세요</div>`)}
+  // 처음과 지금
+  if(V.growth&&!V.short){const g=V.growth,m=Math.max(g.f,g.l);add('growth','money',7000,`<div class="r2-h">${K('처음과 지금, 주 수익이')}</div><div class="r2-hero">${Od(g.up)}<span class="r2-u">% 늘었어요</span></div>
+    <div class="rc-vs"><div><b class="num"${A(2)}>${rcE(g.f)}</b><i style="--p:${(g.f/m).toFixed(3)};--d:1500ms"></i><span>처음 ${g.k}주 평균</span></div><div class="on"><b class="num"${A(3)}>${rcE(g.l)}</b><i style="--p:${(g.l/m).toFixed(3)};--d:1700ms"></i><span>최근 ${g.k}주 평균</span></div></div>
+    <div class="rc-note"${A(5)}>다 끝난 주만 셌어요</div>`)}
+  // 보스 잡은 날 (잔디: 칸 하나 = 하루 · 세로 = 목~수, 가로 = 주) — 숫자가 멈춘 뒤 왼쪽부터 칸칸이 채워지며 소리
+  {const wEnd=sxWeek(V.yrTo),wks=[];for(let w=V.w1;w<=wEnd;w=sxAdd(w,7))wks.push(w);
+    const nb=wks.length>26?2:1,cols=Math.ceil(wks.length/nb),gap=cols<=13?3:2,cs=Math.max(5,Math.min(20,Math.floor((292-(cols-1)*gap)/cols)));
+    const bands=[];for(let i=0;i<wks.length;i+=cols)bands.push(wks.slice(i,i+cols));const G0=1500,GS=1800/Math.max(1,wks.length),grass=[];let wi=0;
+    const mlab=b=>{const L=b.map(w=>+w.slice(8,10)<=7?+w.slice(5,7)+'월':'');if(!L[0]){const nx=L.findIndex((x,i)=>i>0&&x);if(nx<0||nx>=3)L[0]=+b[0].slice(5,7)+'월'}return L};
+    const cells=bands.map(b=>`<div class="rc-attb"><div class="rc-attm" style="grid-template-columns:repeat(${b.length},${cs}px);column-gap:${gap}px">${mlab(b).map(x=>`<span>${x}</span>`).join('')}</div>
+      <div class="rc-attg"><div class="rc-attd" style="grid-template-rows:repeat(7,${cs}px);row-gap:${gap}px"><span>목</span><span></span><span></span><span>일</span><span></span><span></span><span>수</span></div>
+      <div class="rc-att" style="grid-template-columns:repeat(${b.length},${cs}px);grid-template-rows:repeat(7,${cs}px);gap:${gap}px">${b.map(w=>{const t0=G0+wi*GS;wi++;let nOn=0;
+        const h=Array.from({length:7},(_,j)=>{const d=sxAdd(w,j),n=V.dayN[d]||0;if(n&&d<=V.real)nOn++;return `<i class="${d>V.real?'f':n>=6?'l3':n>=3?'l2':n?'l1':''}" style="--d:${Math.round(t0+j*16)}ms"></i>`}).join('');grass.push([Math.round(t0),nOn]);return h}).join('')}</div></div></div>`).join('');
+    add('days','rec',9000,`<div class="r2-h">${K('보스 잡은 날')}</div><div class="r2-hero">${Od(V.nDays,0,300)}<span class="r2-u">일</span></div><div class="rc-atts r2-grass">${cells}</div>
+    <div class="rc-attl"${A(4)}><span>적게</span><i class="l1"></i><i class="l2"></i><i class="l3"></i><span>많이</span><span class="sp"></span><i class="f"></i><span>아직 안 온 날</span></div>
+    <div class="rc-note"${A(5)}>칸 하나가 하루예요 · 주간·월간 보스를 잡은 날만 셌어요</div>`,{grass})}
+  // 나의 보스 요일 (도장)
+  if(!V.short&&V.ws>=3){const wl=['목','금','토','일','월','화','수'],wm=Math.max(...V.wd);add('wd','rec',7000,`<div class="r2-h">${K('나의 보스 요일')}</div><div class="r2-stamp"><span>${esc(V.per[0])}</span></div>
+    <p class="r2-say"${A(3)}>${esc(V.per[1])}</p><div class="r2-sub"${A(4)}>주간 보스를 <b>${wl[V.wtop]}요일</b>에 제일 많이 잡았어요</div>
+    <div class="rc-wd">${V.wd.map((n,i)=>`<div class="${i===V.wtop?'on':''}"><b class="num">${n}</b><i style="--p:${Math.max(.03,n/wm).toFixed(3)};--d:${i*70+900}ms"></i><span>${wl[i]}</span></div>`).join('')}</div>
+    <div class="rc-note"${A(6)}>목요일에 초기화돼서 목요일부터 셌어요</div>`)}
+  // 연속 기록
+  if(V.streak>=2){const s0=sxAdd(V.sEnd,-(V.streak-1)*7),wkH=new Set(V.wkW),N=V.span.length,big=N>20;
+    add('streak','rec',7500,`<div class="r2-h">${K('연속 기록')}</div><div class="r2-hero">${Od(V.streak)}<span class="r2-u">주 연속</span></div>
+    <p class="r2-say"${A(3)}>${V.noGap?'시작한 뒤로 한 주도 안 쉬었어요':`${V.streak}주 동안 한 주도 안 쉬고 주간 보스를 잡았어요`}</p>
+    <div class="rc-dots${big?' sm':N<=10?' lg':''}">${V.span.map((w,i)=>`<i class="${w>=s0&&w<=V.sEnd?'s':wkH.has(w)?'on':''}" style="--d:${Math.round(i*Math.min(60,900/N))+1500}ms"></i>`).join('')}</div>
+    <div class="rc-note"${A(5)}>점 하나 = 한 주 · 기록을 시작한 주부터 셌어요</div>`,{party:V.streak>=8||V.noGap})}
+  // 물욕 (먹은 게 없으면 통째로 빠짐)
+  if(!noL&&V.items){
+    if(V.nDex){const cut=V.nDex>24,sh=cut?V.dex.slice(0,23):V.dex;
+      add('dex','loot',8500,`<div class="r2-h">${K('올해 모은 물욕 도감')}</div><div class="r2-hero">${Od(V.have)}<small class="dim"> / ${V.nDex}</small></div>
+      <div class="rc-prg"${A(3)}><i style="width:${pct(V.have,V.nDex)}%"></i></div>
+      <div class="rc-dex">${sh.map((o,i)=>`<span class="rc-pop${o.got?'':' no'}" style="${pd(i,1500,70)}">${o.got?rcIco(o.n):rcSil(o.n)}${o.got>1?`<b class="num">×${o.got}</b>`:''}</span>`).join('')}${cut?`<span class="rc-pop more" style="${pd(23,1500,70)}">+${V.nDex-23}</span>`:''}</div>
+      <div class="rc-note"${A(5)}>내가 잡는 보스에서 나올 수 있는 템 기준이에요</div>`)}
+    if((V.lucky.length||V.unlucky.length)&&(V.items>=3||V.nK>=20)){const row=(o,no)=>`<div class="${no?'no':''}">${no?rcSil(o.n):rcIco(o.n)}<span><b>${esc(o.n)}</b><small class="num">${no?`${o.kills}번 잡았는데 아직`:`${o.kills}번 잡고 ${o.got}개`}</small></span><em class="num">${no?'0개':Math.round(o.got/o.kills*100)+'%'}</em></div>`;
+      add('luck','loot',9000,`<div class="r2-h">${K(V.lucky.length&&V.unlucky.length?'운이 좋았던 템,<br>아직 못 만난 템':V.lucky.length?'운이 좋았던 템':'아직 못 만난 템')}</div>
+      <div class="rc-luck">${V.lucky.length?`<h5${A(2)}>운이 좋았던 템</h5><div class="g"${A(3)}>${V.lucky.map(o=>row(o)).join('')}</div>`:''}${V.unlucky.length?`<h5${A(4)}>아직 못 만난 템</h5><div class="g"${A(5)}>${V.unlucky.map(o=>row(o,1)).join('')}</div>`:''}</div>
+      <div class="rc-note"${A(6)}>내 기록으로 센 거라 공식 확률과는 달라요</div>`)}
+    if(V.priciest){const P=V.priciest;add('pricey','loot',13000,`<div class="r2-h">${K('올해 제일 비싼 물욕')}</div>
+      <div class="rc-mys"${A(2)}><span class="ic">${rcSil(P.n)}<b>?</b></span><div class="q">뭐였을까요?</div><div class="tap">눌러서 열어 보기</div></div>
+      <div class="rc-item rc-rev"><span class="ic">${rcIfr(P.n,P.price)}</span><div class="nm">${esc(P.n)}</div><div class="r2-hero md">${rc2BigE(P.price,350)}</div><div class="mt">${md(P.d)} · ${esc(cv(P.ci).n)} · ${bn(P.id,P.diff)}</div></div>
+      <div class="rc-note rc-rev">올해 먹은 물욕템은 모두 ${V.items}개예요</div>`,{rev:5000})}}
+  // MVP 캐릭터 (얼굴은 0.8초 뒤에)
+  if(V.nC>=2){const ch=V.chars,t0=ch[0],tt=V.cTot||1;add('mvp','ppl',8500,`<div class="r2-h">${K('올해의 MVP 캐릭터')}</div>
+    <div class="rc-mvp"><span class="av rc-face">${rcAva(cv(t0.ci),92)}</span><div class="rc-seq" style="--sq:.95s"><div class="n">${esc(cv(t0.ci).n)}</div><div class="m"><b class="num">${rcE(t0.v)}</b> · 전체의 ${Math.round(t0.v/tt*100)}%</div></div></div>
+    <div class="rc-cb">${ch.slice(0,5).map((o,i)=>`<div${A(3+i)}>${rcAva(cv(o.ci),28)}<span>${esc(cv(o.ci).n)}</span><b class="num">${rcE(o.v)}</b><span class="bb"><i style="width:${(o.v/t0.v*100).toFixed(1)}%"></i></span></div>`).join('')}</div>
+    ${V.nC>5?`<div class="rc-note"${A(8)}>외 ${V.nC-5}명도 함께했어요</div>`:''}`)}
+  // 올해의 파티원
+  if(V.mt.length){const m0=V.mt[0],l0=m0.lk,meta=l0?[l0.lv?`Lv.${l0.lv}`:'',l0.j||'',l0.w||''].filter(Boolean).map(esc).join(' · '):'';
+    add('mate','ppl',8000,`<div class="r2-h">${K('올해 제일 많이 같이 간 사람')}</div>
+    <div class="rc-mate"${A(1)}><span class="av${rcMKind(m0)}">${rcMAva(m0,78,1)}</span><div><div class="n">${esc(m0.n)}</div>${meta?`<div class="mm">${meta}</div>`:''}<div class="m">함께 <b class="num">${m0.k}번</b></div></div></div>
+    <p class="r2-say"${A(2)}>든든한 파티원이에요</p>
+    <div class="r2-rank"${A(3)}>${V.mt.slice(1).map((m,i)=>`<div><em class="num">${i+2}</em><span class="rc-ma${rcMKind(m)}">${rcMAva(m,38)}</span><span>${esc(m.n)}</span><b class="num">${m.k}번</b></div>`).join('')}</div>
+    <div class="rc-note"${A(4)}>파티로 잡은 ${V.pc}번 중에서 · 보스 설정의 '같이 간 사람' 이름으로 셌어요</div>`)}
+  // 52주 시계 (한 바퀴로 줌아웃) — 파 사람 섹터의 끝 장 (색·도형·곡이 MVP 캐릭터·파티원과 이어짐 · 끝부분 섹터가 너무 잦아서 합침)
+  {const sg=V.ring,Nn=sg.length,r0=98,r1=118,cx=120,cy=120,vm=Math.max(1,...sg.map(s=>s.v)),s0=V.streak>=2?sxAdd(V.sEnd,-(V.streak-1)*7):'~';
+    const arc=i=>{const a0=i/Nn*2*Math.PI-Math.PI/2+.014,a1=(i+1)/Nn*2*Math.PI-Math.PI/2-.014,p=(r,a)=>(cx+r*Math.cos(a)).toFixed(2)+' '+(cy+r*Math.sin(a)).toFixed(2);return 'M'+p(r1,a0)+' A'+r1+' '+r1+' 0 0 1 '+p(r1,a1)+' L'+p(r0,a1)+' A'+r0+' '+r0+' 0 0 0 '+p(r0,a0)+'Z'};
+    const full=V.nW>=Nn,say=full?'한 바퀴를 꽉 채웠어요!':V.isFirst?`${md(V.d1)}에 만나 ${V.nW}칸을 채웠어요 · 내년엔 한 바퀴!`:`올해 ${V.nW}칸을 채웠어요 · 내년엔 한 바퀴!`;
+    add('ring','ppl',9000,`<div class="r2-h">${K(`한 바퀴로 본 ${V.Y}`)}</div>
+    <div class="rc-ring"><svg viewBox="0 0 240 240" aria-hidden="true">${sg.map((s,i)=>`<path class="${s.v?'on':s.fut?'fut':'off'}${s.v&&s.w>=s0&&s.w<=V.sEnd?' st':''}" d="${arc(i)}" style="--d:${Math.round(i*1300/Nn)+400}ms${s.v?`;opacity:${(.35+.65*s.v/vm).toFixed(2)}`:''}"/>`).join('')}</svg>
+      <div class="c"><span class="r2-rn">${Od(V.nW,0,400)}</span><span>/ ${Nn}주</span></div></div>
+    <p class="r2-say"${A(3)}>${say}</p><div class="rc-note"${A(4)}>칸 하나 = 한 주 · 진할수록 많이 번 주</div>`)}
+  // 보스 MVP 등급 카드 (없음부터 한 칸씩 올라가 내 등급에서 멈춤 · 배경 색도 같이 바뀜)
+  {const T=rc2TierOf(V),t=T.t,tn=RC2_TIER[t],m0=V.chars[0],pm=rc2Mode(),lines=[['보스 처치',`+${num(V.nK)}`],[noL?'결정 수익':'보스 수익',`+${rcE(V.tot)}`],V.streak>=2?['최장 연속',`+${V.streak}주`]:['기록한 주',`+${V.nW}주`]];
+    add('tier','tier',12000,`<div class="r2-h">${K(`${V.Y} 나의 보스 MVP`)}</div>
+    <div class="r2-tier" data-t="${t}" style="${rc2TierVar(t,pm)}"><div class="r2-tfr"><div class="r2-tin">
+      <div class="r2-thd">${m0?`<span class="r2-tav">${rcAva(cv(m0.ci),56)}</span>`:''}<div><small>${V.Y} 메푸리 결산</small><b>${m0?esc(cv(m0.ci).n):''}</b></div></div>
+      <div class="r2-ttn" role="img" aria-label="MVP ${tn[0]}">${RC2_TIER.map((x,i)=>`<span data-i="${i}"${i===t?' class="on"':''}>${RC2_CROWN}<b>MVP</b>${x[0]}</span>`).join('')}</div>
+      <div class="r2-ttt">${esc(tn[3])}</div>
+      <div class="r2-tpl"><small>올해 스탯</small>${lines.map((l,i)=>`<div style="--i:${i}"><span>${l[0]}</span><b class="num">${esc(l[1])}</b></div>`).join('')}</div></div></div></div>
+    <p class="r2-say r2-late"${A(6)}>${t===6?'내년에도 블랙으로!':`내년엔 ${RC2_TIER[t+1][0]}까지!`}</p>
+    <div class="rc-note"${A(7)}>기록한 주 · 연속 기록 · 잡은 보스로 매긴 결산 등급이에요 · 게임 MVP와는 상관없어요</div>`,{tier:t})}
+  // 마무리 (넘김 없음) — 앱: 공유 링크 만들기 · 링크 보기: 나도 결산 보기
+  {const t4=noL||!V.items?(V.topBoss[0]?['제일 많이 만난 보스',rcBN(V.topBoss[0].id)]:['만난 보스',`${V.nWall}종`]):['먹은 물욕템',`${V.items}개`];
+    const tiles=[['기록한 주',`${V.nW}주`],['잡은 보스',`${num(V.nK)}마리`],[noL?'결정으로 번 돈':'번 돈',rcE(V.tot)],t4];
+    add('end','end',0,`<div class="r2-h big">${K(`${V.Y}년 보스,<br>수고했어요`)}</div><div class="rc-avs sm"${A(2)}>${faces(6,40)}</div>
+    <div class="rc-sum">${tiles.map((t,i)=>`<div style="--j:${i}"><small>${t[0]}</small><b class="num${t[1].length>7?' long':''}">${esc(t[1])}</b></div>`).join('')}</div>
+    <div class="rc-end">${noL?'내년에도 보스 잡으러 가요!':'내년에도 득템하세요!'}</div>${asof}
+    <div class="rc-endb">${view?'<a class="rc-cta" href="/">나도 결산 보기 · 메푸리 열기</a>':''}<button type="button" class="rc-again" data-rc="again">처음부터 다시 보기</button>${!view?`<button type="button" class="rc-shb" data-rc="share">${RC_I.link}<span>공유 링크 만들기</span></button>`:''}</div>`)}
+  return C}
+const rc2Sec=c=>!c||c.k==='cover'?'':c.k==='mini'?'outro':c.k==='ring'?'ppl':c.k==='tier'||c.k==='end'?'end':({start:'boss',boss:'boss',money:'money',rec:'rec',loot:'loot',ppl:'ppl',end:'end'})[c.act]||'boss';
+
+/* ---------- 보기 (v2) ---------- */
+function rc2Mount(V,ro,R){const app=ro.mode!=='view',cards=rcCards(V,ro),ov=document.createElement('div'),pm=rc2Mode(),snd=rc2SndOn();
+  ov.id='rc-ov';ov.className='v2 pm-'+pm;ov.tabIndex=-1;ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label',`${V.Y} 메푸리 결산`);if(!app)ov.classList.add('view');
+  ov.innerHTML=`<div class="rc-stage"><button type="button" class="rc-arr" data-rc="prev" aria-label="이전 장">${RC_I.l}</button>
+    <div class="rc v2 pm-${pm}"><canvas class="r2-cv" aria-hidden="true"></canvas><span class="rc-bg" aria-hidden="true"></span><div class="rc-prog" aria-hidden="true">${cards.map((c,i)=>`<i${i&&rc2Grp(c)!==rc2Grp(cards[i-1])?' data-gs="1"':''}><b></b></i>`).join('')}</div>
+      <div class="rc-top"><span>${V.Y} 메푸리 결산</span><span class="rc-ctl"><span class="rc-pz">일시정지</span><button type="button" data-rc2="snd" aria-pressed="${snd}" aria-label="${snd?'소리 끄기':'소리 켜기'}" title="${snd?'소리 끄기':'소리 켜기'} (M)">${snd?RC2_I.on:RC2_I.off}</button>${app&&!V.mini?`<button type="button" data-rc="share" aria-label="공유 링크 만들기">${RC_I.share}</button>`:''}<button type="button" data-rc="pause" aria-label="멈추기">${RC_I.pause}</button>${app?`<button type="button" data-rc="close" aria-label="닫기">${RC_I.x}</button>`:''}</span></div>
+      <div class="rc-page"></div><div class="rc-foot"><b>MEPURI</b><span>mepuri.bosslog.workers.dev</span></div><canvas class="r2-fx" aria-hidden="true"></canvas></div>
+    <button type="button" class="rc-arr" data-rc="next" aria-label="다음 장">${RC_I.r}</button></div>`;
+  document.body.appendChild(ov);
+  RC={V,R:R||null,ro,app,cards,ov,card:ov.querySelector('.rc'),page:ov.querySelector('.rc-page'),segs:[...ov.querySelectorAll('.rc-prog i')],i:-1,el:0,last:0,paused:false,hold:false,rev:false,pd:null,sh:null,
+    back:document.activeElement,ovf:document.documentElement.style.overflow};
+  const cv=ov.querySelector('.r2-cv'),fx=ov.querySelector('.r2-fx'),g=cv.getContext('2d'),f=fx.getContext('2d');
+  RC.v2={pm,cv,fx,g,f,A:[],act:'',p:rc2Pal('start',pm),H:640,sc:1,t0:performance.now(),at:0,lt:0,P:0,parts:[],fl:[],wipe:null,timers:[],qAt:0,dirty:true,fxd:false,hd:false,
+    tier:(cards.find(c=>c.k==='tier')||{}).tier||0,grain:g?rc2Grain(g,pm==='light'):null,vis:()=>{if(!RC)return;if(document.hidden)rc2A.halt();else if(RC.i>0&&!RC.paused&&!RC.sh)rc2A.run()}};
+  document.documentElement.style.overflow='hidden';
+  ov.addEventListener('pointerdown',rcDown);ov.addEventListener('pointerup',rcUp);ov.addEventListener('pointercancel',rcCancel);
+  ov.addEventListener('click',rc2Click);ov.addEventListener('click',rcClick);ov.addEventListener('contextmenu',e=>{if(e.target.closest('.rc'))e.preventDefault()});
+  document.addEventListener('keydown',rc2Key,true);document.addEventListener('keydown',rcKey,true);addEventListener('resize',rcFit);document.addEventListener('visibilitychange',RC.v2.vis);
+  if(app)rc2A.prime(); // 앱은 '결산 보기'를 누른 순간이라 소리를 미리 깨워 둠 (링크 보기는 첫 넘김 때)
+  rcFit();rcGo(0);ov.focus({preventScroll:true});RC.raf=requestAnimationFrame(rcTick);RC.v2.raf=requestAnimationFrame(rc2Frame)}
+function rc2End(){const v=RC&&RC.v2;if(!v)return;cancelAnimationFrame(v.raf);v.timers.forEach(clearTimeout);v.timers=[];document.removeEventListener('keydown',rc2Key,true);document.removeEventListener('visibilitychange',v.vis);rc2A.close()}
+function rc2T(ms,fn){const v=RC&&RC.v2;if(!v)return;const id=setTimeout(()=>{v.timers=v.timers.filter(x=>x!==id);if(RC&&RC.v2===v)fn()},ms);v.timers.push(id)}
+function rc2Go(i){if(!RC||i<0||i>=RC.cards.length||i===RC.i)return;const v=RC.v2,c=RC.cards[i],pv=RC.cards[RC.i],first=RC.i<0,rm=RC_RM(),chg=!pv||pv.act!==c.act||(c.act==='tier');
+  // 연타 막기 (사용자: "터치 막누르면 UI가 겹침 … 막 우다닷 못넘기게"): 넘기는 동안(색 띠 0.64초 · 위로 빠짐 0.3초)엔 다음 넘김을 안 받음 · 처음부터 다시 보기(0)는 예외
+  {const nw=performance.now();if(!first&&i!==0&&nw<(v.lock||0))return;v.lock=nw+(first?0:rm?160:chg?640:300)}
+  if(v.wipe&&!v.wipe.done){v.wipe.done=true;try{v.wipe.mid()}catch(e){}}v.wipe=null;
+  v.timers.forEach(clearTimeout);v.timers=[];rc2A.card();
+  RC.i=i;RC.el=0;RC.rev=false;v.qAt=0;v.pre=0;RC.q={a:-1};
+  RC.segs.forEach((s,j)=>{s.className=j<i?'d':j===i?'on':'';s.firstChild.style.transform=`scaleX(${j<i?1:0})`});
+  RC.card.dataset.k=c.k;RC.card.classList.toggle('fin',!c.dur&&i>0);RC.ov.classList.toggle('noauto',!c.dur);
+  RC.ov.querySelector('[data-rc="prev"]').disabled=i===0;RC.ov.querySelector('[data-rc="next"]').disabled=i===RC.cards.length-1;
+  if(c.hint){c.hint=false;c.html=c.html.replace('<div class="rc-hint">길게 누르면 멈춰요</div>','');if(RC.app){st.tips={...(st.tips||{}),rch:1};save(true)}} // 힌트는 한 번만 (앱은 기억)
+  // 소리: 표지에서 넘기면 시작 (누른 동작 안이라 브라우저가 허락) · 표지로 돌아오면 조용히 + 곡들은 처음부터
+  if(i===0&&!first)rc2A.rewind();
+  rc2A.go(rc2Sec(c),rc2Song(c));
+  const np=rc2Pal(c.act,v.pm,c.k==='tier'&&!rm?0:v.tier);
+  const put=()=>{v.p=np;v.act=c.act;rc2Paint(RC.card,np,v.pm);RC.ov.style.setProperty('--r2-ovbg',np[0]);
+    const b=document.createElement('div');b.className='rc-body';b.dataset.k=c.k;b.innerHTML=c.html;RC.page.appendChild(b);rc2Fit(b);v.keep=rc2Keep(b,true);rc2Enter(b,c)}; // 길면 줄이고(rc2Fit) 글자 자리를 재 둠(도형이 피함)
+  if(first||rm||!chg){
+    if(!first&&!rm)rc2A.sfx('swish');
+    RC.page.querySelectorAll('.rc-body').forEach(o=>{if(first||rm)o.remove();else{o.classList.add('out');setTimeout(()=>o.remove(),240)}});
+    put();rc2Scene(c.k,c.act,first||rm||chg?-1:0)}
+  else{rc2A.sfx('wipe',c.act);rc2Wipe(np[1],np[2],()=>{RC.page.querySelectorAll('.rc-body').forEach(o=>o.remove());put();rc2Scene(c.k,c.act,-1)})}}
+// 장에 들어온 뒤: 숫자 굴리기·뽁·장마다 연출
+function rc2Enter(b,c){const v=RC.v2,k=c.k,rm=RC_RM();rcCount(b,false);
+  const pops=[...b.querySelectorAll('.rc-pop')].map(e=>parseFloat(e.style.getPropertyValue('--pd'))||0).filter(x=>x>0).slice(0,16);if(pops.length&&!rm)rc2A.pops(pops);
+  if(k==='top'&&c.hits&&!rm)c.hits.forEach((s,j)=>rc2T(s*1000+80,()=>{const last=j===c.hits.length-1;rc2A.sfx(last?'slam':'hit',c.act);if(last){const e=b.querySelector('.r2-top1');rc2Flash(e&&e.querySelector('img')||e)}}));
+  if(k==='days'&&c.grass&&!rm)rc2A.grass(c.grass);
+  if(k==='wd'&&!rm)rc2T(430,()=>{rc2A.sfx('stamp');rc2Flash(b.querySelector('.r2-stamp span'))});
+  if(k==='mvp'&&!rm)rc2T(820,()=>rc2A.sfx('sparkle'));
+  if(k==='tier')rc2Cube(b,c);
+  if((k==='end'||k==='mini')&&!rm)rc2T(450,()=>{rc2A.sfx('fan');rc2Confetti({top:true,n:110})})}
+// 슬롯 숫자 + 예전처럼 올라가는 숫자. 열기 전 카드(.rc-rev) 숫자는 열 때
+function rc2Count(root,rev){const rm=RC_RM();let mx=0,s0=1e9,hero=null;
+  root.querySelectorAll('.od').forEach(el=>{if(!!el.closest('.rc-rev')!==!!rev)return;const dl=+el.dataset.dl||0,du=+el.dataset.du||900;mx=Math.max(mx,dl+du);s0=Math.min(s0,dl);hero=hero||el.closest('.r2-hero')||el});
+  root.querySelectorAll('[data-to]').forEach(el=>{if(!!el.closest('.rc-rev')!==!!rev)return;const to=+el.dataset.to,dp=+(el.dataset.dp||0),fin=to.toFixed(dp);if(rm||!to){el.textContent=fin;return}
+    const t0=performance.now()+(rev?200:300),du=1100;el.textContent=(0).toFixed(dp);const f=now=>{if(!el.isConnected)return;const p=Math.max(0,Math.min(1,(now-t0)/du));el.textContent=p>=1?fin:(to*(1-Math.pow(2,-10*p))).toFixed(dp);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)});
+  if(!hero||rm)return;const c=RC.cards[RC.i];
+  rc2A.ticks(s0,mx-s0-60);
+  rc2T(mx,()=>{hero.classList.remove('slam');void hero.offsetWidth;hero.classList.add('slam');rc2A.sfx('slam',c&&c.act);rc2Flash(hero.querySelector('.od')||hero);
+    if(c&&c.party)rc2T(120,()=>{rc2Confetti({top:true,n:90});rc2A.sfx('sparkle')})})}
+function rc2OnReveal(){const c=RC.cards[RC.i],b=RC.page.querySelector('.rc-body:not(.out)');if(!b)return;
+  if(c.k==='quiz'){const a=RC.q?RC.q.a:-1,ok=a===c.qa,os=[...b.querySelectorAll('.r2-opt')];os.forEach((o,j)=>{o.classList.toggle('ok',j===c.qa);o.classList.toggle('no',j===a&&!ok);o.disabled=true});
+    b.classList.add(a<0?'qn':ok?'qy':'qx');rc2A.sfx(a<0?'reveal':ok?'ding':'bonk');const e=os[c.qa];if(ok){const p=rc2At(e);rc2Confetti({x:p.x,y:p.y,n:46,v:420})}rc2Flash(e);
+    const D=c.dur*(RC_RM()?1.5:1);RC.el=Math.max(RC.el,D-3200)} // 정답이 나오면 3초 뒤 넘어감
+  else if(c.k==='pricey'){rc2A.sfx('open');const e=b.querySelector('.rc-item .ic');rc2T(60,()=>{const p=rc2At(e);rc2Confetti({x:p.x,y:p.y,n:80,v:560});rc2Flash(e)})}}
+// MVP 등급: 없음에서 한 칸씩 올라가 내 등급에서 멈춤 (등급마다 테두리·글자·배경 도형 색이 같이 바뀜 · 결과는 멈춘 뒤에)
+function rc2Cube(b,c){const el=b.querySelector('.r2-tier'),t=c.tier||0;if(!el)return;if(RC_RM()){el.classList.add('done');rc2TierBg(t);return}
+  const pm=RC.v2.pm,sp=[...el.querySelectorAll('.r2-ttn span')],set=s=>{sp.forEach((x,i)=>x.classList.toggle('on',i===s));el.setAttribute('style',rc2TierVar(s,pm));rc2TierBg(s)};
+  set(0);el.classList.add('roll');let st=900,gp=t>4?380:t>2?440:520,fin=st+t*gp+380;
+  // 곡이 나오면: 등급 공개를 곡의 클라이맥스 첫 박(부분의 hit)에 맞추고, 한 칸씩은 그 앞 박마다 (낮은 등급은 두 박마다)
+  const H=rc2A.hitIn();if(H&&H.ms>1200&&H.ms<9000){gp=(t<=2?2:1)*H.beat;st=H.ms-(t+1)*gp;if(st<150){gp=(H.ms-150)/(t+1);st=150}fin=H.ms}
+  rc2T(st,()=>rc2A.sfx('up',0));
+  for(let s=1;s<=t;s++)rc2T(st+s*gp,()=>{set(s);rc2A.sfx('up',s)});
+  rc2T(fin,()=>{el.classList.remove('roll');el.classList.add('done');rc2A.sfx('tier',t);rc2Flash(el.querySelector('.r2-ttn'),RC2_TIER[t][1]);if(t>=4)rc2Confetti({top:true,n:t===6?140:t===5?100:70})})}
+function rc2TierBg(s){const v=RC&&RC.v2;if(!v)return;v.p=rc2Pal('tier',v.pm,s);rc2Paint(RC.card,v.p,v.pm);RC.ov.style.setProperty('--r2-ovbg',v.p[0]);v.dirty=true}
+function rc2Tick(ts){if(!RC)return;const dt=RC.last?Math.min(100,ts-RC.last):0;RC.last=ts;const c=RC.cards[RC.i],m=RC_RM()?1.5:1,v=RC.v2;
+  if(c.dur){const go=!RC.paused&&!RC.hold&&!RC.sh&&!document.hidden;if(go)RC.el+=dt;const D=c.dur*m;RC.segs[RC.i].firstChild.style.transform=`scaleX(${Math.min(1,RC.el/D).toFixed(4)})`;
+    if(c.rev&&!RC.rev&&RC.el>=c.rev*m)rcReveal();
+    const nx=RC.cards[RC.i+1]; // 다음 장 곡 부분에 '곡 먼저'(lead)가 있으면 그만큼 일찍 곡 넘김을 시작해 두고, 장은 rc2A.pre가 준 박에
+    if(go&&nx&&!v.qAt&&rc2A.live()&&!RC_RM()){const L=rc2A.lead(rc2Song(nx));if(L>0&&RC.el>=D-L*1000){const sa=rc2A.pre(rc2Song(nx));if(sa){v.qAt=sa;v.pre=1}}}
+    if((RC.el>=D||v.pre&&ts>=v.qAt-110)&&RC.i<RC.cards.length-1&&go){
+      if(rc2A.live()&&!RC_RM()){ // 박자에 맞춰 넘김 (다음 박)
+        if(!v.qAt){const nx=RC.cards[RC.i+1],sa=nx&&rc2A.snapAt(rc2Song(nx));if(sa)v.qAt=sa;else{const BL=v.bl||RC2_B,b=(ts-v.t0)/BL;v.qAt=v.t0+Math.ceil(b+.05)*BL}} // 섹터가 바뀌면 곡이 바뀌는 마디선에
+        if(ts>=v.qAt-110)rcGo(RC.i+1)} // 박 0.11초 전에 넘기면 곡도 바로 그 박에서 바뀜
+      else rcGo(RC.i+1)}}
+  RC.raf=requestAnimationFrame(rcTick)}
+// 진행 막대 묶음 (11.02 사용자 그림: 막마다 띄우기) — 표지 / 보스 / 돈 / 기록 / 물욕 / 사람 / 등급 / 마무리
+const rc2Grp=c=>(c&&c.act)||'end';
+function rc2Snd(){const on=!rc2SndOn();rc2SndSet(on);const b=RC&&RC.ov.querySelector('[data-rc2="snd"]');
+  if(b){b.innerHTML=on?RC2_I.on:RC2_I.off;b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',on?'소리 끄기':'소리 켜기');b.title=(on?'소리 끄기':'소리 켜기')+' (M)'}
+  if(!RC)return;if(on){rc2A.prime();rc2A.go(rc2Sec(RC.cards[RC.i]),rc2Song(RC.cards[RC.i]))}else rc2A.halt()}
+function rc2Click(e){const b=e.target.closest('[data-rc2]');if(!b||!RC||!RC.v2)return;const a=b.dataset.rc2;
+  if(a==='snd')rc2Snd();
+  else if(a==='q'){const c=RC.cards[RC.i];if(c.k!=='quiz'||RC.rev)return;RC.q={a:+b.dataset.q};rcReveal()}}
+function rc2Key(e){if(!RC||!RC.v2||RC.sh)return;const k=e.key;
+  if(k==='m'||k==='M'){if(e.target&&e.target.closest&&e.target.closest('input,textarea'))return;rc2Snd();e.preventDefault()}
+  else if(/^[1-3]$/.test(k)){const c=RC.cards[RC.i];if(c&&c.k==='quiz'&&!RC.rev){RC.q={a:+k-1};rcReveal();e.preventDefault()}}}
+
+/* ---------- 예전 함수 바꿔 끼우기 (RC_V2=false면 아무것도 안 함) ---------- */
+if(RC_V2){
+  const o={cards:rcCards,mount:rcMount,go:rcGo,tick:rcTick,count:rcCount,reveal:rcReveal,pause:rcPause,close:rcClose,fit:rcFit,mini:rcShMini};
+  rcCards=function(X,ro){return RC2_USE?rc2Cards(X,ro):o.cards(X,ro)};
+  rcMount=function(V,ro,R){return RC2_USE?rc2Mount(V,ro,R):o.mount(V,ro,R)};
+  rcGo=function(i){return RC&&RC.v2?rc2Go(i):o.go(i)};
+  rcTick=function(ts){return RC&&RC.v2?rc2Tick(ts):o.tick(ts)};
+  rcCount=function(r,rev){return RC&&RC.v2?rc2Count(r,rev):o.count(r,rev)};
+  rcReveal=function(){const was=!RC||RC.rev;o.reveal();if(RC&&RC.v2&&!was&&RC.rev){rc2OnReveal();const v=RC.v2,b=RC.page.querySelector('.rc-body:not(.out)'),c=RC.cards[RC.i];if(b&&c){v.keep=rc2Keep(b,false);rc2Scene(c.k,v.act,performance.now())}}}; // 열면서 보이는 글자도 도형이 피함
+  rcPause=function(on){o.pause(on);if(RC&&RC.v2){if(RC.paused)rc2A.halt();else if(RC.i>0)rc2A.run()}};
+  rcClose=function(){if(RC&&RC.app&&RC.v2)rc2End();o.close()};
+  rcFit=function(){o.fit();if(RC&&RC.v2&&!RC.ov.classList.contains('ph')){const ov=RC.ov,W=ov.clientWidth,A=ov.clientHeight-48,k=Math.max(.6,Math.min(1.1,A/640,(W-190)/360)),h=Math.floor(Math.max(640,Math.min(720,A/k)));RC.card.style.zoom=k.toFixed(4);RC.card.style.height=h+'px'} // 11.02: PC 9:18 → 창이 낮으면 9:16까지
+  if(RC&&RC.v2){const H=parseFloat(RC.card.style.height)||640,b=RC.page.querySelector('.rc-body:not(.out)');if(b&&H!==RC.v2.H){rc2Fit(b);RC.v2.keep=rc2Keep(b,false)}rc2Size()}}; // 카드 높이가 바뀌면 다시 맞추고 도형도 다시 피함
+  // 공유 창 미리 보기 카드도 v2 색으로 (움직임 없음 · 캔버스 대신 CSS 그림)
+  rcShMini=function(c){const h=o.mini(c);if(!RC||!RC.v2||!c)return h;const v=RC.v2,p=rc2Pal(c.act,v.pm,v.tier),[f1,o1]=rc2Fill(p[1],v.pm);
+    return h.replace('class="rc rc-still"',`class="rc rc-still v2 pm-${v.pm}"`).replace(/style="--h1:[^"]*"/,`style="--r2-bg:${p[0]};--r2-c1:${p[1]};--r2-c2:${p[2]};--r2-c3:${p[3]};--r2-c4:${p[4]};--r2-hi:${p[5]};--r2-f1:${f1};--r2-on1:${o1}"`)};
+}
+/* 결산 v2 곡 설정 (베타 beta/index.html과 같음 · 곡 파일은 public/assets) */
+Object.assign(RC2_BGM,{"songs":{"N1":{"bpm":87,"beat0":0.3448,"key":"F#m","vol":0.52,"parts":{"boss":{"start":0.0,"loopStart":2.7586,"loopEnd":46.8966},"money":{"start":48.2759,"loopStart":56.5517,"loopEnd":100.6896,"hit":56.5517}},"qbpm":174,"bar0":0,"hx":{"o":0.0,"L":0.68966,"c":"698011602601898021602611689021403823789111601526285331602923171022402902182111201922344242202923512394001801501296001701617322931306227233952304197111802901160032402911192111201921253132301913294121702911171121503911183211201921143232303923143210710916040010910802062110700911132110500912362152200906411195100803626372931506116132941303073161900401191031400600192111301811154232401903295221802911171132402912193211202921142222803923132110910716030010900702062111801912132121601913362162300906421194100903516272931406115132931303083161900401191032501601192111301711254132401913284221702911171122503911193211201921142222902941132201900410141121912710071161903610192180904414391192603405291082702407383171912109173181924107082060803209091021803305171021502913032040301902141040701901091031902900191121904910091011604500191130504401091030306303091181714006091171713006081191813006070191614005082392717128091161814007052231926709030030405916042242922601051143924500062243927400091132716100192130503300191052404501092191805614173181903509351192402407351193301507464141821109195261723107092130702204191021702403192012402912133063301901183174901900091032703700192121404610191121304402192120601705091020901702081170903611193170904707381172502809371193401708454171921209133151921105072070901206090041901405192022601911132041401901162141901900091042701700192121603610071122902501062120902606071030905604061150904512163060903707361192302808371193301606454171921206144161922104083070901304091032702405171023601912032043501901162142901901081131902900192121704710092111704521162110904716051010907615051130904614173150804709361162402709361193401706454181922209164161924106083080904306190041604505192130303925142142202914162164901802081054902700192132604610092121804512172120903605061020914703000000000000","v":[-19,-22,-22,-18,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-15,-16,-15,-16,-16,-18,-16,-18,-17,-18,-16,-13,-6,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-8,-11,-9,-11,-8,-11,-7,-9,-8,-12,-7,-9,-9,-10,-8,-10,-60]},"sfx":"edm","src":"/assets/rc2-bgm1.ac9cf49e45.mp3"},"B":{"bpm":122.54,"beat0":0.0,"key":"Bm","vol":0.44,"parts":{"rec":{"start":0.0,"loopStart":0.0,"loopEnd":54.8392},"loot":{"start":56.7978,"loopStart":72.4661,"loopEnd":95.9687,"hit":72.4661}},"bar0":0,"hx":{"o":0.0,"L":0.97927,"c":"144140112901404002920107103001910008620022932418411101930019521012920029227200610519029230320303244171102901311021710329101120700019520132711229300001910039211021910017227210800519029230430203042080203901332142910128220021600139404392813429219321610324672010404429254220900827029230330304173070004901412031911438102011710139440031801539140041312945020040512924250193921614039493952106016010992006000261853009001391314217102292301117320111910017411101911229245241900319139271621305004021981005001291553019101291412016212292502126310000910127420011901418365192800925039161630405136241960004002181942009001391533116213271801019322131910116212130900116235141900116139260631204015010961004001170832009102190751117001291511106101191221117203160611119302010810119202110793516204142931105106030930106103171972326000191722108101291411106302050710019412010810129301000996628101155930104005292731005016173971106001291510116001391401014202170611119414141900127302030900128127140900313127292942205016151951104002290931018002391611027211051911028312041900129412020910228137231901404015151931118004030951118000150710019101291502018310031800029312030800229310010800139139130800406004052942018004041941109002161921119000000000000","v":[-8,-8,-9,-8,-8,-8,-7,-8,-8,-8,-9,-8,-8,-8,-7,-8,-8,-7,-9,-7,-8,-8,-7,-8,-8,-7,-8,-9,-12,-13,-12,-9,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-8,-11,-11,-11,-10,-10,-11,-11,-11,-11,-11,-10,-10,-10,-14,-15,-16,-15,-8,-7,-7,-7,-7,-7,-7,-7,-7,-7,-6,-6,-7,-7,-7,-7,-7,-7,-6,-6,-7,-7,-7,-7,-10,-11,-11,-60]},"sfx":"house","src":"/assets/rc2-bgm2.46c498dfbd.mp3"},"N3":{"bpm":129.32,"beat0":0.0,"key":"D","vol":0.62,"parts":{"ppl":{"start":0.5599,"loopStart":20.4145,"loopEnd":35.2614,"gain":1.3},"tier":{"start":57.5317,"loopStart":61.2434,"loopEnd":76.0903,"cut":true,"gain":1.0,"hit":62.1714}},"bar0":0,"hx":{"o":0.0,"L":0.92793,"c":"119320721622019120310900119131321710009110210513019220400414007191411418018140321914026030332911029130422911019110511514009261532416019231611514127121921700138221921700029111900412037230900315028250910405039120710801039230722810016110974614017110982304012011962120106021931603118141521900019110331804019130851805026061622904015131953713025030522901016020322914019030763711044033933711016021931411009131710901019120320900019110431703039160732916027061421903016141911614016180342903028141341901229133360304329233140004107221700629126030500924119110400822117000491525035022912414017011920617028120700919117010400902117190741828018031910405008010710509117211500619106020310904109201440616037100860609025032921805025220800509136120600809117130500907329003360605229122250304229122150104109011041101968025977120518152613902317120612901209230611700138021912610006030952900218061533903028140701900026140601900137140701924016041721912145060322900408140402900218130511900218140711910126030721900115040693901029070732900127142911602015273931503114152213910131040023930233041212950126021312930118032611906018030311903129120331803039021741703039082822708029141522806026030522902028040622901018111973610026133934401019031421501119131321804138221231903029120352902049141632814018171533905029131621808026020542914027022894911006011491302005000491204129030441701049050522601149020510500039020410500029010411500139010532500129020421410000000000000","v":[-18,-16,-17,-19,-19,-21,-19,-16,-20,-22,-20,-15,-15,-15,-18,-18,-18,-17,-20,-14,-23,-17,-15,-16,-12,-13,-14,-14,-16,-16,-14,-12,-13,-15,-15,-12,-13,-12,-14,-13,-12,-15,-18,-12,-13,-14,-12,-12,-12,-11,-14,-11,-12,-14,-11,-13,-13,-11,-13,-11,-11,-12,-9,-12,-13,-14,-12,-7,-9,-10,-10,-11,-10,-12,-13,-10,-10,-8,-8,-10,-10,-11,-11,-11,-8,-8,-8,-10,-18,-23,-15,-15,-15,-14,-17,-17,-16,-18,-14,-16,-15,-15,-16,-15,-15,-17,-18,-14,-11,-19,-25,-16,-21,-24,-26,-29,-34,-44,-60]},"sfx":"orch","src":"/assets/rc2-bgm3.98d686491b.mp3"},"D":{"bpm":82,"beat0":0.8,"key":"C","vol":0.5,"parts":{"end":{"start":0,"loopStart":0.8,"loopEnd":94.46,"xm":"long","lead":0.5},"mini":{"start":0,"loopStart":0.8,"loopEnd":94.46}},"bar0":0.8,"hx":{"o":0.8,"L":1.46341,"c":"431040072922989462071921311095473205109275250305024563161394346154063942226154110901103394331107146931310184336583012923114294494206922051191003910020030006948262052825229440192104924330281117161053195671858389020633402143493515106895341235210042022952558176064924512091063306103193352308414940420235225444301967202143293303914520170243940036152743846279030822917030152916926262192209132052193753436149102601303159494302104263282019262183077956555047132911429152141406204175231119303971221048519634110875307369683707912170061015933241021213207182291213201044192412931020041503350387031970945122032822202332492214207152291217020044011392045141001911215147292702414030091005399234024762227288031933302154293404712291172017924250021205401558319300619626014772116522023291711412030092439403273212000000000000","v":[-9,-10,-11,-10,-8,-9,-9,-10,-9,-10,-10,-8,-12,-11,-12,-8,-10,-9,-11,-9,-9,-8,-8,-10,-8,-9,-9,-9,-9,-10,-10,-9,-10,-8,-8,-9,-9,-7,-7,-9,-8,-9,-9,-7,-8,-10,-13,-10,-9,-9,-9,-10,-8,-9,-8,-8,-8,-9,-9,-8,-8,-9,-7,-8,-9,-8,-6]},"sfx":"lofi","src":"/assets/rc2-bgm4.91c335dc85.mp3"}},"map":{"start":"N1.boss","boss":"N1.boss","money":"N1.money","rec":"B.rec","loot":"B.loot","ppl":"N3.ppl","tier":"N3.tier","end":"D.end","mini":"D.mini"},"xf":2.6,"xi":1.2,"xp":0.9});
 // 링크 데이터 다시 확인 → 카드가 읽는 V 모양 그대로 (모르는 칸은 버림)
 function rcSane(x){const o=x&&typeof x==='object'&&!Array.isArray(x)?x:null;if(!o||o.v!==1)return null;
   const D=/^\d{4}\.\d{2}\.\d{2}$/,dt=s=>typeof s==='string'&&D.test(s)&&!isNaN(sxD(s))?s:null,ob=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:null;
