@@ -8392,9 +8392,9 @@ function cfgPop(c,s,ctx){const t=tOf(s),_pw=pastV(t)?'past':'now',PERIOD=PWORD[_
       ${mateRows('c',d.party,d.mates,true,matesOf(s))}
       ${t==='D'?'':`<span class="cp-l">기간</span><div class="span2 cp-span" role="radiogroup" aria-label="적용 기간"><button type="button" role="radio" aria-checked="${back}" class="${back?'on':''}" data-cspan="back">${untilW(t)}</button><button type="button" role="radio" aria-checked="${once}" class="${once?'on':''}" data-cspan="once">${PERIOD[t]}</button><button type="button" role="radio" aria-checked="${!once&&!back}" class="${once||back?'':'on'}" data-cspan="${pastP(t)?'hist':'keep'}">${FROMW[t]}</button></div>`}
     </div>
-    ${cfgPrevHtml(c,s,d,P)}
+    ${notYet(d.boss,TODAY,d.diff)?`<p class="cp-gs">${esc(jo(openNm(d.boss,d.diff),'은'))} ${openKo(d.boss,d.diff)}에 나와요. 그 주부터 넣을 수 있어요</p>`:cfgPrevHtml(c,s,d,P)}
     ${ctx==='edit'?`<button class="linkish cp-more" type="button" data-edx="${s.boss}">메모 · 결정 몫은 보스 설정에서 바꿔요 ›</button>`:''}
-    <div class="cp-btns">${canUndo?`<button class="btn out" type="button" data-cundo>원래대로</button>`:''}<button class="btn pri" type="button" data-cok ${P.noop?'disabled':''}>적용</button></div>
+    <div class="cp-btns">${canUndo?`<button class="btn out" type="button" data-cundo>원래대로</button>`:''}<button class="btn pri" type="button" data-cok ${P.noop||notYet(d.boss,TODAY,d.diff)?'disabled':''}>적용</button></div>
     ${t!=='D'&&ctx!=='set'&&pastP(t)?`<button class="linkish danger-link cp-rm" type="button" data-cprm="${s._i}">${t==='W'?'그 주':'그 달'} 목록에서 빼기</button>`:''}
   </div>`}
 /* 12.14 사용자 「저런 구조는 싹 톱니 창」: 보스 편집 「추가하기」 = 톱니 창과 같은 모양 (빈 칸 → 보스 · 미리 보기 chgBox) — 넣기는 예전 추가하기와 같은 길(edApply → 보스 설정 formApply) */
@@ -9466,7 +9466,7 @@ function bindCfg(v){
     if(!cl.length){go('only');return}
     askModal({title:`${w} 목록에서 ${jo(n,'을')} 뺄까요?`,lead:`${w}에 클리어 기록이 ${cl.length}개 있어요.`,opts:[['all','기록도 같이 지우기','잘못 넣은 보스라면 이쪽'],['only','목록에서만 빼기','클리어 기록은 수익에 그대로 남아요']]},go)});
   // 적용: 미리보기와 같은 계획대로 — 그 기간만 바꿀 기간들(once)과, 그 기간부터 계속 바꿀 기간(keepAt)
-  v.querySelectorAll('[data-cok]').forEach(b=>b.onclick=()=>{const id=ui.cfg,d=ui.cfgd,c0=cur(),l0=live(c0).find(x=>x.boss===id);if(!l0||!d)return;const P=cfgPlan(c0,l0,d),t0=P.t;if(P.noop)return;
+  v.querySelectorAll('[data-cok]').forEach(b=>b.onclick=()=>{const id=ui.cfg,d=ui.cfgd,c0=cur(),l0=live(c0).find(x=>x.boss===id);if(!l0||!d)return;if(notYet(d.boss,TODAY,d.diff)){toast(`${jo(openNm(d.boss,d.diff),'은')} ${openKo(d.boss,d.diff)}에 나와요. 그 주부터 넣을 수 있어요`);return} /* 12.17 사용자: 하보크(출시 전)를 톱니 창에서 잡을 수 있던 것 */const P=cfgPlan(c0,l0,d),t0=P.t;if(P.noop)return;
     if((d.span==='once'||d.span==='keep')&&excBack(c0,id,{boss:d.boss,diff:d.diff,party:d.party,mates:matesOf(d)},d.span)){ui.cfg=null;let back=null;set(()=>{back=excUndo(cur(),id)});if(back)toast(`${BY[back].name} 원래대로 돌렸어요`);return}
     if((P.sp==='back'||P.sp==='hist')&&P.once.length&&!b.dataset.ok){const n=P.once.length,u=t0==='W'?'주':t0==='M'?'달':'일',X=`${d.boss!==id?BY[d.boss].name+' ':''}${DKO[d.diff]}${d.party>1?` ${d.party}인`:''}`;
       askModal({title:'지난 기록이 바뀌어요',lead:`${hRange(P.once,t0)} (${n}${u}) 동안 잡은 보스를 ${jo(X,'로')} 바꿔 기록해요. 그 기간 수익도 바뀌어요. 클리어 기록은 그대로예요.`,opts:[['go',`${n}${u} 바꾸기`,'']],cancel:'취소'},k=>{if(k==='go'){b.dataset.ok='1';b.onclick()}});return}
@@ -9661,7 +9661,7 @@ function bossPicker(key,cur,opts){const b=BY[cur],open=ui.bdd===key;
   return `<div class="sel${open?' open':''}" style="padding-left:6px">
     <button type="button" data-bdd="${key}" aria-haspopup="listbox" aria-expanded="${open}" style="position:absolute;inset:0" aria-label="보스 선택: ${esc(b.name)}"></button>
     <img src="${b.img}" alt=""><span class="t">${esc(b.name)}</span>${I.caret()}
-    ${open?`<div class="dd bdd" role="listbox" aria-label="보스"><div class="opts">${opts.length?opts.map(x=>`<button type="button" role="option" aria-selected="${x.id===cur}" class="opt${x.id===cur?' on':''}" data-bpick="${key}:${x.id}"><img class="bico" src="${x.img}" alt="">${esc(x.name)}</button>`).join(''):'<span style="padding:10px;font-size:12px;color:var(--muted)">찾는 보스가 없어요</span>'}</div></div>`:''}
+    ${open?`<div class="dd bdd" role="listbox" aria-label="보스"><div class="opts">${opts.length?opts.map(x=>{const ds=Object.keys(x.diffs||{}),later=x.id!==cur&&ds.length&&ds.every(q=>notYet(x.id,TODAY,q));return later?`<button type="button" role="option" aria-selected="false" aria-disabled="true" class="opt off" title="${esc(openKo(x.id,ds[0]))}에 나와요" style="opacity:.45;cursor:default"><img class="bico" src="${x.img}" alt="">${esc(x.name)}<small style="margin-left:auto;font-size:11px;color:var(--muted)">${md(openOf(x.id,ds[0]))}~</small></button>`:`<button type="button" role="option" aria-selected="${x.id===cur}" class="opt${x.id===cur?' on':''}" data-bpick="${key}:${x.id}"><img class="bico" src="${x.img}" alt="">${esc(x.name)}</button>`}).join(''):'<span style="padding:10px;font-size:12px;color:var(--muted)">찾는 보스가 없어요</span>'}</div></div>`:''}
   </div>`}
 function pickSlot(id){const f=st.form,c=cur(),sl=live(c).find(x=>x.boss===id);if(!sl)return;
   Object.assign(f,{type:tOf(sl),slot:id,boss:id,diff:sl.diff,party:sl.party,ceq:sl.cshare==null,cshare:sl.cshare??Math.round(100/sl.party),lmode:sl.lmode||'sell',leq:sl.lshare==null,lshare:sl.lshare??Math.round(100/sl.party),memo:sl.memo||'',span:sl._tmp||sl._only?'once':'keep',targets:[c.id],mates:matesOf(sl)});st.stab='form'}
@@ -13033,10 +13033,9 @@ const RC2_PAL={
 const RC2_TIER=[['없음','#8E95A2','#596170','내년엔 브론즈부터 같이 가요'],['브론즈','#C98552','#8A4C1F','시작이 반이에요'],['실버','#B6C2CE','#596775','꾸준함이 보여요'],
   ['골드','#F2BE45','#8F6300','보스들이 이름을 외웠어요'],['다이아','#6CCDF2','#14739E','주간 보스가 긴장해요'],['레드','#F0525A','#B32028','보스 도는 게 일상이에요'],['블랙','#E6C46E','#7A5A10','더 올라갈 곳이 없어요']];
 const RC2_CROWN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.2 8.4l4.6 3.7L12 5l4.2 7.1 4.6-3.7-1.9 10.1H5.1z" fill="currentColor"/></svg>';
-// 점수 = 55×기록한 주 비율 + 25×최장 연속 비율 + 20×주당 보스(30마리면 만점) → 없음(18 미만)·브론즈·실버·골드·다이아·레드·블랙(92 이상)
-// 짧게 기록했으면 위 등급은 막음: 블랙 40주 · 레드 26주 · 다이아 13주 이상
-function rc2TierOf(V){const N=Math.max(1,V.span.length),cov=Math.min(1,V.nW/N),stk=Math.min(1,V.streak/N),kpw=Math.min(1,V.nK/N/30),sc=Math.round(55*cov+25*stk+20*kpw);
-  const cap=V.nW>=40?6:V.nW>=26?5:V.nW>=13?4:3;return {t:Math.min(cap,[18,34,50,66,80,92].filter(x=>sc>=x).length),sc}}
+// 12.17 사용자: 등급 = 그해 번 돈(결정+물욕, V.tot) — 게임 MVP처럼. 예전 점수(기록한 주·연속·주당 보스)는 매주 기록만 하면 위로 가서 약했음
+// 브론즈 100억 · 실버 500억 · 골드 2000억 · 다이아 5000억 · 레드 1조 5000억 · 블랙 3조. 링크에서 수익을 가려도 같은 등급이 보이게 만들 때 V.tierT에 적어 둠
+function rc2TierOf(V){if(V&&Number.isInteger(V.tierT))return {t:Math.max(0,Math.min(6,V.tierT)),sc:0};const v=+(V&&V.tot)||0;return {t:[1e10,5e10,2e11,5e11,1.5e12,3e12].filter(x=>v>=x).length,sc:0}}
 // 등급 색: --tc 왕관·테두리 · --tl 등급 글자 (다크는 강제 다크가 안 뒤집는 밝기까지)
 const rc2TierVar=(t,pm)=>{const T=RC2_TIER[t]||RC2_TIER[0];return `--tc:${T[1]};--tl:${pm==='light'?T[2]:rc2Lit(T[1])}`};
 function rc2TierPal(t){const T=RC2_TIER[t]||RC2_TIER[0],c=T[1],k=t===6?'#050505':'#0F1116';
@@ -15341,12 +15340,13 @@ if(RC_V2){
     const r=m4(V,ro,R);if(d&&RC&&RC.v2){RC.v4=1;RC.v5=d;RC.card.classList.add('v4','v5','v5'+d);RC.ov.classList.add('v4','v5','v5'+d);try{if(typeof rc2SndOn!=='function'||rc2SndOn())r4SfxLoad()}catch(e){}}return r};
 }
 /* ---------- 메푸리 결산 영상 · 내 기록과 공유 링크가 같은 플레이어를 사용 ---------- */
-const RC7_SRC='/assets/recap.949c686f62.js';
+const RC7_SRC='/assets/recap.116fe962a2.js';
 function rcShareOptions(){
   return RC?.film7&&RC.V.tot>0?[...SH_OPT,['cost','수익·시세',[['show','보이기'],['hide','가리기']]]]:SH_OPT
 }
 function rcShareView(o){
   const V=rcView(RC.R,{mode:'share',...o,film:RC.film7?7:undefined});
+  V.tierT=rc2TierOf(V).t; // 수익을 가려도(tot=0) 등급은 그대로 (12.17)
   if(!RC.film7)return V;
   V.film=7;
   // 원본 기록 대신 화면에 실제로 쓰는 집계만 저장한다.
