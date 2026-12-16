@@ -15503,8 +15503,9 @@ async function basicAt(ocid,d){const date=d.replace(/\./g,'-');const w=BASIC_AT_
 // 가장 오래된 시즌 시작 때 이미 있었으면 1번으로 끝. 아니면 마지막 시즌의 리프 마감까지 '처음 보인 날'을 한 번만 이분 탐색하고, 그 날짜가 든 시즌으로 정함
 async function chalCheck(c){
   const on=CHAL_SEASONS.filter(x=>x.on);if(!on.length)return null;
-  const s0=on[0].from,end=chalEnd(on[on.length-1]);if(end<=s0)return null;
-  const last=await basicAt(c.ocid,end);if(!last)return chalOpen()?{retry:true}:null;
+  const s0=on[0].from;let end=chalEnd(on[on.length-1]);if(end<=s0)return null;
+  let last;try{last=await basicAt(c.ocid,end)}catch(e){if(e.code!=='OPENAPI00009')throw e;end=addD(end,-1);last=await basicAt(c.ocid,end)} // 12.17: 새벽엔 어제 기록이 아직 「준비 중」(OPENAPI00009) → 그 전날로 (예전엔 확인 전체가 멈추고 30분까지 기다림)
+  if(!last)return chalOpen()?{retry:true}:null;
   // 12.17 (레팼·백절): 만든 날로 시즌을 찾음 — 월드를 옮기면(리프·월드 리프) 이 ocid 기록이 옮긴 날부터만 있어서 「처음 보인 날」로는 놓쳤음
   //  만든 날이 시즌 기간 안 + 만든 지 이틀 뒤에 이 ocid가 없거나 챌린저스 월드 = 챌린저스에서 만든 캐릭터 (본섭에서 그때 만든 캐릭터는 그날 기록이 본섭 월드로 있음)
   const cd=String(last.cd||'').replace(/-/g,'.');
