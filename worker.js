@@ -347,6 +347,7 @@ function slim(ocid, b) {
     image: b.character_image || null, // 외형(코디) 이미지 주소, 키 없이 <img>로 바로 쓸 수 있음
     guild: b.character_guild_name || null,
     date: b.date || null,
+    created: b.character_date_create ? String(b.character_date_create).slice(0, 10) : null, // 만든 날 (12.17 — 챌린저스 시즌 판정: 월드를 옮기면 ocid 기록이 옮긴 날부터만 있어서)
   };
 }
 
