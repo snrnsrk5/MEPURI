@@ -6,13 +6,17 @@
 #       - Secrets   : PRICE_SYNC_TOKEN = Worker 비밀값 PRICE_SYNC_TOKEN과 같은 값
 #       - Variables : MEPURI_URL = 사이트 주소 (예: https://mepuri.bosslog.workers.dev)
 #
-# 하루 한 번 10:30 KST에 돌아요. 핑크빈은 보통 자정 직후(00:30 KST 무렵) 수집해서 그때면 전날 시세가 다 들어와 있어요.
+# 하루 세 번(02:17 · 06:47 · 10:17 KST) 돌아요. 핑크빈은 보통 자정 직후(00:30 KST 무렵) 수집해서 그때면 전날 시세가 다 들어와 있어요.
+# (12.18) 10:30 한 번만 예약했더니 GitHub가 5~6시간씩 늦게 돌려(16시 무렵) 오후까지 이틀 전 시세였음 → 붐비지 않는 분(:17·:47)에 세 번.
+#  이미 받은 템은 핑크빈 다음 수집 전이라 건너뛰어서(isDue) 여러 번 돌아도 핑크빈·메푸리에 거의 요청이 안 가요.
 # 수집 주기가 안 된 템(3일마다 수집하는 창세의 뱃지 등)은 건너뛰어요. GitHub 예약 실행은 몇 분~수십 분 늦게 시작할 수 있어요.
 name: 물욕 시세 자동 갱신
 
 on:
   schedule:
-    - cron: "30 1 * * *" # 10:30 KST (UTC 01:30)
+    - cron: "17 17 * * *" # 02:17 KST (UTC 17:17)
+    - cron: "47 21 * * *" # 06:47 KST (UTC 21:47)
+    - cron: "17 1 * * *" # 10:17 KST (UTC 01:17)
   workflow_dispatch:
     inputs:
       force:
