@@ -44,9 +44,11 @@
  *   GET  /api/loot-prices            날짜별 시세 전체  { hist:[{ d:'2026.10.03', p:{ 템이름: 억 } }], conf, ver } (누구나, 30초 기억)
  *   GET  /api/loot-ver               판 번호만 { ver } — 열어 둔 사이트가 1분마다 바뀌었는지 확인 (한 줄 읽기)
  *                                    안전장치: 접속 주소마다 1분에 전체 RATE_LOOT_MIN(60)번 · 판 번호 RATE_LOOT_VER_MIN(120)번 넘으면 잠깐 429
- *                                    관리 화면은 '한 벌 시세'(d=2000.01.01)만 저장하고, 저장할 때 예전 날짜 행은 지움
+ *                                    바탕 시세 = d=2000.01.01 한 벌 (자동 시세 전 날짜 · 자동 시세 없는 템)
+ *                                    그날 고친 값 = 날짜가 붙은 줄 → 자동 시세에 끼워 넣음 (같은 날이면 고친 값이 이김, 새 핑크빈 시세가 나올 때까지 이어짐)
  *   POST /api/admin/login            { password } 비밀번호 확인
  *   POST /api/admin/prices           { d, p } 그 날짜 시세를 통째로 저장 (빈 목록은 거절)
+ *   POST /api/admin/price-day        { d, p:{ 템: 억 | null } } 그날 고친 값 몇 개만 넣기·지우기(null) — d는 오늘(한국)까지
  *   POST /api/admin/delete           { d } 그 날짜 시세 지우기 (관리 쿠키 또는 password 필요)
  *   POST /api/admin/logout           관리 쿠키 지우기
  *   POST /api/admin/state            관리 화면용: /api/loot-prices와 같은 내용을 기억 없이 바로 읽음
@@ -789,6 +791,29 @@ async function lootPrices(req, env, url, cors) {
   const d = String(body.d || '');
   if (!validDay(d)) throw new HttpError(400, 'DATE', '날짜는 2026.10.03 모양으로 적어 주세요');
 
+  if (p === '/api/admin/price-day') { // 그날 고친 값 몇 개만 (12.19) — 빈 값(null)은 그날 고친 값을 지움 → 다시 핑크빈 시세
+    if (d === ALL_DAY) throw new HttpError(400, 'DATE', '바탕 시세는 /api/admin/prices로 저장해요');
+    if (d > kstDay(0)) throw new HttpError(400, 'DATE', '오늘 뒤 날짜는 고칠 수 없어요');
+    const src = body.p && typeof body.p === 'object' && !Array.isArray(body.p) ? body.p : null;
+    const ent = src ? Object.entries(src) : [];
+    if (!ent.length) throw new HttpError(400, 'PRICES', '고칠 시세가 없어요');
+    if (ent.length > PRICE_MAX_ITEMS) throw new HttpError(400, 'TOO_MANY', '템이 너무 많아요');
+    const now = new Date().toISOString(), qs = [];
+    for (const [item, v] of ent) {
+      const name = String(item).replace(/\s+/g, ' ').trim();
+      if (!name || name.length > 60) throw new HttpError(400, 'ITEM', '템 이름이 이상해요: ' + name.slice(0, 20));
+      qs.push(env.DB.prepare('DELETE FROM loot_prices WHERE d = ?1 AND item = ?2').bind(d, name));
+      if (v === null || v === '') continue;
+      const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
+      if (!Number.isFinite(n)) throw new HttpError(400, 'PRICE', `${name} 시세가 숫자가 아니에요 (억 단위 숫자)`);
+      if (n < 0) throw new HttpError(400, 'PRICE', `${name} 시세가 0보다 작아요`);
+      if (n > 100000) throw new HttpError(400, 'PRICE', `${name} 시세가 너무 커요 (억 단위, 10만 억까지)`);
+      qs.push(env.DB.prepare('INSERT INTO loot_prices (d, item, price, updated_at) VALUES (?1, ?2, ?3, ?4)').bind(d, name, Math.round(n * 1000) / 1000, now));
+    }
+    await env.DB.batch(qs);
+    await bumpVer(env.DB);
+    return json({ ok: true, d, count: ent.length }, 200, { ...noStore(), ...keep });
+  }
   if (p === '/api/admin/prices') {
     const src = body.p && typeof body.p === 'object' && !Array.isArray(body.p) ? body.p : null;
     if (!src) throw new HttpError(400, 'PRICES', '저장할 시세가 없어요');
@@ -809,15 +834,15 @@ async function lootPrices(req, env, url, cors) {
     if (rows.length > PRICE_MAX_ITEMS) throw new HttpError(400, 'TOO_MANY', '템이 너무 많아요');
     const now = new Date().toISOString();
     await env.DB.batch([
-      // 한 벌 시세를 저장하면 예전에 쌓인 날짜 행도 같이 지움 — 날짜 행이 남아 있으면 그 값이 이겨서 저장해도 안 바뀌던 문제 (V4)
-      d === ALL_DAY ? env.DB.prepare('DELETE FROM loot_prices') : env.DB.prepare('DELETE FROM loot_prices WHERE d = ?1').bind(d),
+      // 그 날짜 줄만 바꿈 — 바탕 시세(2000.01.01)를 저장해도 그날 고친 값(날짜 줄)은 그대로 (12.19 · 예전엔 날짜 줄도 같이 지웠음)
+      env.DB.prepare('DELETE FROM loot_prices WHERE d = ?1').bind(d),
       ...rows.map(([name, n]) => env.DB.prepare('INSERT INTO loot_prices (d, item, price, updated_at) VALUES (?1, ?2, ?3, ?4)').bind(d, name, n, now)),
     ]);
     await bumpVer(env.DB);
     return json({ ok: true, d, count: rows.length }, 200, { ...noStore(), ...keep });
   }
   if (p === '/api/admin/delete') {
-    await (d === ALL_DAY ? env.DB.prepare('DELETE FROM loot_prices') : env.DB.prepare('DELETE FROM loot_prices WHERE d = ?1').bind(d)).run();
+    await env.DB.prepare('DELETE FROM loot_prices WHERE d = ?1').bind(d).run(); // 바탕 시세를 지워도 그날 고친 값은 그대로 (12.19)
     await bumpVer(env.DB);
     return json({ ok: true, d }, 200, { ...noStore(), ...keep });
   }

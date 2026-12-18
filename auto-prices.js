@@ -27,6 +27,7 @@ const MAX_CELLS = 12000; // 응답에 섞는 '날짜 수 × 템 수' 한도 — 
 const POST_LIMIT = 30; // 1분에 받는 저장 요청 수 (서버 메모리에서만 셈. 수집 스크립트는 한 번에 2~3번)
 const FAIL_LIMIT = 10; // 토큰을 1분에 이만큼 틀리면 그 1분 동안 막음
 const DAY_RE = /^\d{4}\.\d\d\.\d\d$/;
+const BASE_DAY = '2000.01.01'; // 관리 화면 바탕 시세 줄 (worker.js ALL_DAY와 같음)
 const DAY_MS = 864e5;
 const WEEK_MS = 7 * DAY_MS;
 const KST_MS = 9 * 3600e3;
@@ -139,25 +140,38 @@ export function autoHist(series) {
 }
 
 /**
+ * 자동 시세(템별 날짜 시세)에 관리 화면에서 그날 고친 값(날짜가 붙은 손 시세 줄)을 끼워 넣어요 (12.19).
+ *  같은 날이면 고친 값이 이기고, 그 템에 핑크빈 시세가 더 새 날짜로 나오기 전까지 이어져요.
+ *  2000.01.01(바탕 시세) 줄은 그대로 두고 따로 돌려줘요.
+ */
+export function mixManual(series, hist) {
+  const out = {};
+  for (const [n, s] of Object.entries(series || {})) out[n] = [...s];
+  const keep = [];
+  for (const s of Array.isArray(hist) ? hist : []) {
+    if (!s || s.d === BASE_DAY || !DAY_RE.test(s.d)) { if (s) keep.push(s); continue; }
+    for (const [n, v] of Object.entries(s.p || {})) {
+      if (!Number.isFinite(+v)) continue;
+      const arr = out[n] || (out[n] = []);
+      const i = arr.findIndex(([d]) => d === s.d);
+      if (i >= 0) arr[i] = [s.d, +v]; else arr.push([s.d, +v]);
+    }
+  }
+  return { series: out, keep };
+}
+
+/**
  * lootBody가 만든 { hist, conf, ver }에 자동 시세를 붙여요.
- *  merge: true  (공개 /api/loot-prices) → hist에 날짜별 시세를 섞고(같은 날 손으로 넣은 줄이 있으면 한 줄로 합침), auto에 출처·템별 정보
- *  merge: false (관리 화면 /api/admin/state) → hist는 손으로 넣은 시세만, 자동 시세는 auto.hist로 따로
+ *  merge: true  (공개 /api/loot-prices) → 바탕 시세 줄 + 날짜별 시세(자동 시세에 그날 고친 값을 끼워 넣은 것), auto에 출처·템별 정보
+ *  merge: false (관리 화면 /api/admin/state) → hist는 손으로 넣은 시세만, 자동 시세는 auto.hist(날짜별 한 벌)·auto.series(템별 날짜 시세)로 따로
  */
 export async function withAuto(db, body, { merge = true } = {}) {
   const a = await loadAuto(db);
   if (!a) return body;
-  const hist = autoHist(a.series);
   const auto = { src: SRC, at: a.at ?? null, items: a.info ?? {} };
-  if (!merge) return { ...body, auto: { ...auto, hist } };
-  const base = Array.isArray(body.hist) ? body.hist : [];
-  const byDay = new Map(base.map((s) => [s.d, s]));
-  const extra = [];
-  for (const s of hist) {
-    const m = byDay.get(s.d);
-    if (m) byDay.set(s.d, { d: s.d, p: { ...m.p, ...s.p } }); // 같은 날짜 두 줄이면 화면 압축에서 하나가 빠져서 한 줄로 (자동 시세가 이김)
-    else extra.push(s);
-  }
-  return { ...body, hist: [...base.map((s) => byDay.get(s.d)), ...extra], auto };
+  if (!merge) return { ...body, auto: { ...auto, hist: autoHist(a.series), series: a.series } };
+  const { series, keep } = mixManual(a.series, body.hist);
+  return { ...body, hist: [...keep, ...autoHist(series)], auto };
 }
 
 function cleanMeta(r) {

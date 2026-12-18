@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './d1-shim.mjs';
-import { AUTO_PATH, autoPricesRoute, withAuto, compactSeries, autoHist } from '../auto-prices.js';
+import { AUTO_PATH, autoPricesRoute, withAuto, compactSeries, autoHist, mixManual } from '../auto-prices.js';
 
 const TOKEN = 'test-token-0123456789-abcdef';
 const day = (offset) => new Date(Date.now() + 9 * 3600e3 + offset * 864e5).toISOString().slice(0, 10).replace(/-/g, '.');
@@ -103,11 +103,35 @@ test('이상한 값은 통째로 거절해요', async () => {
   assert.equal(env.changes, 0);
 });
 
-test('같은 날 손으로 넣은 줄이 있으면 한 줄로 합쳐요 (화면 압축에서 빠지지 않게)', async () => {
+test('같은 날 손으로 고친 값이 자동 시세를 이기고, 한 줄로 합쳐요 (12.19)', async () => {
   const env = fresh();
   await call(env, { body: { items: ['A'], rows: [{ d: day(-1), item: 'A', price: 5 }] } });
   const pub = await withAuto(env.DB, { hist: [{ d: '2000.01.01', p: { A: 1, B: 2 } }, { d: day(-1), p: { B: 3, A: 9 } }] });
-  assert.deepEqual(pub.hist, [{ d: '2000.01.01', p: { A: 1, B: 2 } }, { d: day(-1), p: { B: 3, A: 5 } }]);
+  assert.deepEqual(pub.hist, [{ d: '2000.01.01', p: { A: 1, B: 2 } }, { d: day(-1), p: { A: 9, B: 3 } }]);
+});
+
+test('그날 고친 값은 핑크빈에 더 새 날짜 시세가 나오기 전까지 이어져요', () => {
+  const { series, keep } = mixManual(
+    { A: [['2026.12.10', 10], ['2026.12.12', 12], ['2026.12.15', 15]], B: [['2026.12.11', 7]] },
+    [{ d: '2000.01.01', p: { A: 1 } }, { d: '2026.12.13', p: { A: 99, C: 4 } }, { d: '2026.12.15', p: { B: 8 } }],
+  );
+  assert.deepEqual(keep, [{ d: '2000.01.01', p: { A: 1 } }]);
+  const h = Object.fromEntries(autoHist(series).map((s) => [s.d, s.p]));
+  assert.equal(h['2026.12.12'].A, 12);
+  assert.equal(h['2026.12.13'].A, 99, '고친 날');
+  assert.equal(h['2026.12.15'].A, 15, '새 핑크빈 시세가 나오면 다시 자동');
+  assert.equal(h['2026.12.13'].C, 4, '자동 시세 없는 템도 그날부터');
+  assert.equal(h['2026.12.15'].C, 4);
+  assert.equal(h['2026.12.13'].B, 7);
+  assert.equal(h['2026.12.15'].B, 8, '자동 시세가 멈춘 템은 고친 값이 이어짐');
+});
+
+test('관리 화면은 자동 시세를 템별 날짜 시세로도 받아요', async () => {
+  const env = fresh();
+  await call(env, { body: { items: ['A'], rows: [{ d: day(-2), item: 'A', price: 5 }, { d: day(-1), item: 'A', price: 6 }] } });
+  const admin = await withAuto(env.DB, { hist: [{ d: day(-1), p: { A: 9 } }] }, { merge: false });
+  assert.deepEqual(admin.hist, [{ d: day(-1), p: { A: 9 } }]);
+  assert.deepEqual([...admin.auto.series.A].sort(), [[day(-2), 5], [day(-1), 6]]);
 });
 
 test('매일 다시 줄여도 지난 기록이 깎이지 않아요 (120일 흉내)', () => {

@@ -379,7 +379,16 @@ body:not(.in) #app{max-width:560px;margin:0 auto} /* 로그인 화면은 가운�
 .au{display:flex;justify-content:flex-end;min-width:0}
 .au .tag.auto{height:24px;padding:0 9px;border-radius:6px;font-size:12px}
 .lst:not(.ha) .au{display:none}
-@media (min-width:701px){.lst.ha .head,.lst.ha .it{grid-template-columns:40px minmax(0,1fr) 150px 120px}.lst.ha .tags .tag.auto{display:none}}
+@media (min-width:701px){.lst.ha .head,.lst.ha .it{grid-template-columns:40px minmax(0,1fr) 150px 120px}.lst.ha .tags .tag.auto,.lst.ha .tags .src{display:none}}
+/* 그날 시세 (12.19): 기본 = 핑크빈 자동 시세(칸엔 흐린 숫자) · 칸에 적으면 그날부터 직접 값 */
+button.tag{font-family:inherit;cursor:pointer}
+.tag.man{border-color:var(--text2);background:var(--card);color:var(--text2)}.tag.man::before{content:"✎";font-weight:400}
+.au .tag.man,.au .tag.o{height:24px;padding:0 9px;border-radius:6px;font-size:12px}
+.it.mn .inp{font-weight:700;color:var(--text)}
+.dbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dbar .inp[type=date]{width:150px}
+.dbar .btn.sq{width:32px;padding:0;justify-content:center}
+.dbar .mdays{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-left:6px}
 @media (max-width:700px){.au,.lst .hau{display:none}}
 /* 지우기처럼 되돌리기 힘든 버튼은 저장 버튼 옆이 아니라 맨 아래 따로 */
 .dz{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:6px;padding:12px 4px 2px;border-top:1px dashed var(--border)}
@@ -419,12 +428,22 @@ const TKEYS=TIERS0.map(x=>x[1]);
 const NOTE={'에테르넬 방어구 상자 (상하모견)':'의지·고대·흉수·환상·시간·운명·단절 상자 · 상의·하의·모자·어깨 평균','에테르넬 방어구 상자 (장신망)':'광기·욕망·맹세·갈망·카이·메이린·힐데 상자 · 장갑·신발·망토 평균'};
 const TKO={bronze:'브론즈',silver:'실버',gold:'골드',dia:'다이아',red:'레드',black:'블랙'};
 const tierAt=(v,T)=>{if(v===''||!Number.isFinite(v))return '';const t=(T||TIERS).find(q=>v>=q[0]);return t?t[1]:''};
-const tierOf=(n,T)=>tierAt((S.autoP||{})[n]!=null?S.autoP[n]:parseV(S.vals[n]??''),T); // 자동 시세가 있는 템은 사이트가 지금 쓰는 그 값으로
+const tierOf=(n,T)=>{const e=typeof effAt==='function'&&effAt(n,kstD());return tierAt(e&&e.k!=='base'?e.v:parseV(S.vals[n]??''),T)}; // 자동·직접 시세가 있는 템은 사이트가 오늘 쓰는 그 값으로
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>v==null||v===''?'':String(+v);
 const BASE=Object.assign({},...BUILTIN.map(s=>s.p)); // 템마다 가장 최근 기본 시세
-const S={pw:'',ok:false,srv:{},vals:{},extra:[],arm:false,busy:false,paste:false,f:'all',sort:'price',q:'',tab:'price',conf:{},on:null,boss:BOSSL[0][0],diff:'',tv:null};
-try{sessionStorage.removeItem('mepuri-admin');const o=JSON.parse(localStorage.getItem('mepuri-admin-view')||'{}');if(o.sort)S.sort=o.sort;if(['price','loot','tier','cry','pre','stat','share','board'].includes(o.tab))S.tab=o.tab;if(BOSSL.some(b=>b[0]===o.boss))S.boss=o.boss;if(o.diff)S.diff=o.diff}catch(e){}
+const S={pw:'',ok:false,srv:{},vals:{},extra:[],arm:false,busy:false,paste:false,f:'all',sort:'price',q:'',tab:'price',conf:{},on:null,boss:BOSSL[0][0],diff:'',tv:null,pv:'day',dd:'',dv:{},ser:{},man:{}};
+// 그날 시세 (12.19): 한국 날짜 · 템마다 '그날 값' = 그날까지 가장 최근 시세 (같은 날이면 직접 고친 값이 이김 — 사이트·서버와 같은 규칙)
+const kstD=(add=0)=>new Date(Date.now()+9*36e5+add*864e5).toISOString().slice(0,10).replace(/-/g,'.');
+const mdS=d=>`${+d.slice(5,7)}/${+d.slice(8)}`;
+const lastLE=(a,D)=>{let r=null;if(a)for(const x of a){if(x[0]<=D)r=x;else break}return r};
+const baseOf=n=>{const v=Object.keys(S.srv).length?S.srv[n]:BASE[n];return v==null||v===''||!Number.isFinite(+v)?null:+v};
+function effAt(n,D,skipD){const a=lastLE(S.ser[n],D),ms=skipD?(S.man[n]||[]).filter(x=>x[0]!==D):S.man[n],m=lastLE(ms,D);
+  if(m&&(!a||m[0]>=a[0]))return {v:m[1],k:'man',d:m[0]};if(a)return {v:a[1],k:'auto',d:a[0]};
+  const b=baseOf(n);if(b!=null)return {v:b,k:'base'};const f=(S.ser[n]||[])[0];return f?{v:f[1],k:'auto',d:f[0]}:null}
+const manOn=(n,D)=>{const m=(S.man[n]||[]).find(x=>x[0]===D);return m?fmt(m[1]):''}; // 그날 직접 고친 값 (칸에 보이는 값)
+S.dd=kstD();
+try{sessionStorage.removeItem('mepuri-admin');const o=JSON.parse(localStorage.getItem('mepuri-admin-view')||'{}');if(o.sort)S.sort=o.sort;if(['price','loot','tier','cry','pre','stat','share','board'].includes(o.tab))S.tab=o.tab;if(BOSSL.some(b=>b[0]===o.boss))S.boss=o.boss;if(o.diff)S.diff=o.diff;if(o.pv==='base')S.pv='base'}catch(e){}
 
 // ── 서버 ──
 let demoDB=null;
@@ -457,8 +476,10 @@ async function openBeta(){if(DEMO){toast('테스트 화면이라 베타는 열 �
   try{await api('/api/admin/beta',{});if(w)w.location.href='/beta/';else location.href='/beta/'}
   catch(e){if(w)w.close();if(e.status===401){S.ok=false;S.exp=true;render()}toast('베타를 열지 못했어요: '+e.message)}}
 document.getElementById('beta-go').onclick=openBeta;
-async function refresh(){try{const j=S.ok?await api('/api/admin/state',{}):await api('/api/loot-prices');const au=j&&j.auto&&j.auto.items&&typeof j.auto.items==='object'?j.auto:null;S.auto=au;S.autoP=au?Object.assign({},...(au.hist||[]).map(s=>s.p)):{};if(S.f==='auto'&&!Object.keys(S.autoP).length)S.f='all'; // 자동 시세(핑크빈지지): 템별 최신 값 (자동 템이 없어지면 「자동」 거르기도 풀어요)
-  const h=((j&&j.hist)||[]).filter(s=>S.ok||!au||s.d===ALL_KEY);S.srv=Object.assign({},...h.sort((a,b)=>a.d<b.d?-1:1).map(s=>s.p)); // 로그인 전 공개 시세엔 자동 시세가 섞여 있어서 한 벌만
+async function refresh(){try{const j=S.ok?await api('/api/admin/state',{}):await api('/api/loot-prices');const au=j&&j.auto&&j.auto.items&&typeof j.auto.items==='object'?j.auto:null;S.auto=au;S.autoP=au?Object.assign({},...(au.hist||[]).map(s=>s.p)):{};
+  S.ser={};S.man={};if(au&&au.series&&typeof au.series==='object')Object.entries(au.series).forEach(([n,a])=>{if(Array.isArray(a))S.ser[n]=a.filter(x=>Array.isArray(x)&&Number.isFinite(+x[1])).map(x=>[x[0],+x[1]]).sort((x,y)=>x[0]<y[0]?-1:1)});
+  if(S.ok&&au)((j&&j.hist)||[]).forEach(s=>{if(s&&s.d!==ALL_KEY&&s.p)Object.entries(s.p).forEach(([n,v])=>{if(Number.isFinite(+v))(S.man[n]=S.man[n]||[]).push([s.d,+v])})});Object.values(S.man).forEach(a=>a.sort((x,y)=>x[0]<y[0]?-1:1));if(S.f==='auto'&&!Object.keys(S.autoP).length)S.f='all'; // 자동 시세(핑크빈지지): 템별 최신 값 (자동 템이 없어지면 「자동」 거르기도 풀어요)
+  const h=((j&&j.hist)||[]).filter(s=>!au||s.d===ALL_KEY); /* 바탕 시세 한 벌 (날짜 줄 = 그날 고친 값은 S.man) */S.srv=Object.assign({},...h.sort((a,b)=>a.d<b.d?-1:1).map(s=>s.p)); // 로그인 전 공개 시세엔 자동 시세가 섞여 있어서 한 벌만
   S.conf=(j&&j.conf&&typeof j.conf==='object')?j.conf:{};const tt=S.conf.tiers;TIERS=tt&&TKEYS.every(k=>+tt[k]>0)?TKEYS.map(k=>[+tt[k],k]):TIERS0}catch(e){toast('시세를 불러오지 못했어요: '+e.message)}}
 // ── 기본 물욕템 · 등급 기준 (서버 conf) ──
 const bossOf=n=>BOSSL.find(b=>b[0]===n);
@@ -497,17 +518,23 @@ const saved=n=>Object.keys(S.srv).length?fmt(S.srv[n]):fmt(BASE[n]);
 const noPrice=n=>(S.vals[n]??'')===''&&(S.autoP||{})[n]==null; // 자동 시세가 있으면 칸이 비어도 괜찮아요
 const noIcon=n=>!ICONS[n];
 const numOf=n=>{const v=parseV(S.vals[n]??'');return Number.isFinite(v)&&v!==''?v:-1};
-const curOf=n=>(S.autoP||{})[n]!=null?S.autoP[n]:numOf(n); // 등급 미리보기: 사이트가 지금 쓰는 값 (자동 시세 우선, 없으면 칸 값)
-function shownNames(){let a=allNames();
-  if(S.f==='nop')a=a.filter(noPrice);else if(S.f==='noi')a=a.filter(noIcon);else if(S.f==='chg')a=a.filter(n=>(S.vals[n]??'')!==saved(n));else if(S.f==='auto')a=a.filter(n=>(S.autoP||{})[n]!=null);
+const curOf=n=>{const e=effAt(n,kstD());return e&&e.k!=='base'?e.v:numOf(n)}; // 등급 미리보기: 사이트가 오늘 쓰는 값 (자동·직접 시세 우선, 없으면 칸 값)
+const dayView=()=>S.pv==='day'&&S.ok&&Object.keys(S.ser).length>0;
+const dTyped=n=>S.dv[n]!=null?S.dv[n]:manOn(n,S.dd);
+const dDirty=n=>S.dv[n]!=null&&S.dv[n]!==manOn(n,S.dd);
+const dNum=n=>{const t=dTyped(n);if(t!==''){const v=parseV(t);return Number.isFinite(v)?v:-1}const e=effAt(n,S.dd,true);return e?e.v:-1};
+const dNop=n=>dTyped(n)===''&&!effAt(n,S.dd,true);
+function shownNames(){let a=allNames();const dv=dayView();
+  if(dv){if(S.f==='nop')a=a.filter(dNop);else if(S.f==='noi')a=a.filter(noIcon);else if(S.f==='chg')a=a.filter(dDirty);else if(S.f==='man')a=a.filter(n=>{const e=effAt(n,S.dd);return e&&e.k==='man'})}
+  else if(S.f==='nop')a=a.filter(noPrice);else if(S.f==='noi')a=a.filter(noIcon);else if(S.f==='chg')a=a.filter(n=>(S.vals[n]??'')!==saved(n));else if(S.f==='auto')a=a.filter(n=>(S.autoP||{})[n]!=null);
   if(S.q){const q=S.q.replace(/\s/g,'');a=a.filter(n=>n.replace(/\s/g,'').includes(q))}
-  return a.sort(S.sort==='name'?(x,y)=>x.localeCompare(y,'ko'):(x,y)=>(numOf(y)-numOf(x))||x.localeCompare(y,'ko'))}
+  const num=dv?dNum:numOf;return a.sort(S.sort==='name'?(x,y)=>x.localeCompare(y,'ko'):(x,y)=>(num(y)-num(x))||x.localeCompare(y,'ko'))}
 // '880', '880억', '1,500억', '12.5' → 억 단위 숫자
 const parseV=t=>{const s=String(t).replace(/[,\s]/g,'').replace(/억$/,'');if(s==='')return '';const n=Number(s);return Number.isFinite(n)&&n>=0?n:NaN};
 
 // ── 화면 ──
 let toastT;function toast(m){let t=$('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t)}t.textContent=m;clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),2600)}
-const saveView=()=>{try{localStorage.setItem('mepuri-admin-view',JSON.stringify({sort:S.sort,tab:S.tab,boss:S.boss,diff:S.diff}))}catch(e){}};
+const saveView=()=>{try{localStorage.setItem('mepuri-admin-view',JSON.stringify({sort:S.sort,tab:S.tab,boss:S.boss,diff:S.diff,pv:S.pv}))}catch(e){}};
 // 자동 시세(핑크빈지지) 표시 — 사이트는 자동 시세가 시작된 날부터 이 값을 쓰고, 여기 칸 값은 그 전 날짜에만 써요
 const autoTag=n=>{const p=(S.autoP||{})[n];if(p==null)return '';const i=((S.auto&&S.auto.items)||{})[n]||{},d=i.d?`${+i.d.slice(5,7)}/${+i.d.slice(8)}`:'';
   const tip=`핑크빈지지 ${d} 기준${i.n?` · 체결 ${i.n}건${i.days>1?`(최근 ${i.days}일)`:''}`:''}${i.mg!=null?` · ±${i.mg}%`:''}${i.basis?` · ${i.basis}`:''} — 누르면 핑크빈 시세 페이지`;
@@ -521,6 +548,59 @@ function rowHTML(n){const v=S.vals[n]??'',c=v!==saved(n),np=noPrice(n),ni=noIcon
   return `<div class="it${c?' chg':''}${np?' nop':''}"><span class="ic${ni?' no':' sx-ifr'}${t?' '+t:''}" ${ni?'title="아이콘 없음"':''}>${ni?'?':`<img src="${ICONS[n]}" alt="">${fx}`}</span>
     <span class="nmw"><span class="nm" title="${esc(n)}">${esc(n)}</span>${NOTE[n]?`<span class="hint" style="font-size:11px">${NOTE[n]}</span>`:''}${np||ni||t||au?`<span class="tags">${t?`<span class="tt sx-tv ${t}">${TKO[t]}</span>`:''}${au}${np?'<span class="tag">가격 없음</span>':''}${ni?'<span class="tag">아이콘 없음</span>':''}</span>`:''}</span><span class="au">${au}</span>
     <input class="inp num" inputmode="decimal" data-n="${esc(n)}" value="${esc(v)}" placeholder="억" aria-label="${esc(n)} 시세 (억)"></div>`}
+// 그날 시세 줄: [아이콘·이름] [출처] [그날 값 칸 — 비어 있으면 흐린 숫자 = 지금 쓰는 값]
+function srcTag(n){const t=dTyped(n);if(t!=='')return '<span class="tag man src" title="이날 직접 고친 값 — 칸을 비우고 저장하면 지워요">직접 · 이날</span>';
+  const e=effAt(n,S.dd,true);if(!e)return '';
+  if(e.k==='man')return `<button type="button" class="tag man src" data-go="${e.d}" title="${e.d}에 직접 고친 값이 이어지는 중 — 누르면 그 날짜로">직접 · ${mdS(e.d)}부터</button>`;
+  if(e.k==='auto'){const i=((S.auto&&S.auto.items)||{})[n]||{};return `<a class="tag auto src" href="${esc(i.url||'https://pinkbean.gg/item-prices')}" target="_blank" rel="noopener" title="핑크빈지지 ${mdS(e.d)} 시세 — 누르면 핑크빈 시세 페이지">자동 ${fmt(e.v)}억 · ${mdS(e.d)}</a>`}
+  return `<span class="tag o src" title="자동 시세가 없어서 바탕 시세를 써요">바탕 ${fmt(e.v)}억</span>`}
+function dayRowHTML(n){const t=dTyped(n),c=dDirty(n),u=effAt(n,S.dd,true),ni=noIcon(n),np=dNop(n),src=srcTag(n),v=dNum(n),tr=v>=0?tierAt(v):'';
+  const fx=tr?'<span class="gw" aria-hidden="true"></span><span class="gl" aria-hidden="true"><i></i></span><span class="gl2" aria-hidden="true"><i></i></span><span class="sp" aria-hidden="true"></span>':'';
+  return `<div class="it${c?' chg':''}${np?' nop':''}${t!==''?' mn':''}"><span class="ic${ni?' no':' sx-ifr'}${tr?' '+tr:''}" ${ni?'title="아이콘 없음"':''}>${ni?'?':`<img src="${ICONS[n]}" alt="">${fx}`}</span>
+    <span class="nmw"><span class="nm" title="${esc(n)}">${esc(n)}</span>${NOTE[n]?`<span class="hint" style="font-size:11px">${NOTE[n]}</span>`:''}${np||ni||tr||src?`<span class="tags">${tr?`<span class="tt sx-tv ${tr}">${TKO[tr]}</span>`:''}${src}${np?'<span class="tag">가격 없음</span>':''}${ni?'<span class="tag">아이콘 없음</span>':''}</span>`:''}</span><span class="au">${src}</span>
+    <input class="inp num" inputmode="decimal" data-dn="${esc(n)}" value="${esc(t)}" placeholder="${u?esc(fmt(u.v)):'억'}" aria-label="${esc(n)} ${S.dd} 시세 (억)${u?' · 비우면 '+fmt(u.v)+'억':''}"></div>`}
+const rowFn=n=>dayView()?dayRowHTML(n):rowHTML(n);
+const pvSeg=()=>Object.keys(S.ser).length?`<div class="seg sv" role="tablist" aria-label="물욕 시세 나눠 보기"><button type="button" class="${S.pv==='day'?'on':''}" data-pv="day" role="tab" aria-selected="${S.pv==='day'}">그날 시세</button><button type="button" class="${S.pv!=='day'?'on':''}" data-pv="base" role="tab" aria-selected="${S.pv!=='day'}">바탕 시세</button></div>`:'';
+const firstAuto=()=>{let f=null;Object.values(S.ser).forEach(a=>{if(a[0]&&(!f||a[0][0]<f))f=a[0][0]});return f};
+function goDay(d){const k=allNames().filter(dDirty).length;if(d>kstD())d=kstD();if(d<'2026.06.18')d='2026.06.18';if(d===S.dd)return;S.dd=d;S.dv={};S.reorder=true;render();if(k)toast(`고치던 값 ${k}개는 저장하지 않고 ${mdS(d)}로 넘어갔어요`)}
+function renderDay(demo){const app=$('#app'),D=S.dd,T=kstD(),all=allNames();
+  const cMan=all.filter(n=>{const e=effAt(n,D);return e&&e.k==='man'}).length,cChg=all.filter(dDirty).length,cNop=all.filter(dNop).length,cNoi=all.filter(noIcon).length;
+  if(!['all','man','nop','noi','chg'].includes(S.f))S.f='all';
+  if(S.reorder||!S.order){S.order=shownNames();S.reorder=false}
+  const list=S.order,days={};Object.values(S.man).forEach(a=>a.forEach(([d])=>days[d]=(days[d]||0)+1));
+  const dl=Object.keys(days).sort().reverse().slice(0,8);
+  const dot=(k,l,n,w)=>`<button class="dot${S.f===k?' on':''}${w?' w':''}${w&&!n?' zero':''}" data-f="${k}">${l}<span class="num">${n}</span></button>`;
+  app.innerHTML=demo+tabsHTML()+pvSeg()+`<div class="mode"><span>ⓘ</span><span>기본은 <b>핑크빈지지 자동 시세</b>예요 (칸의 흐린 숫자). 칸에 숫자를 넣고 저장하면 <b>그날부터 그 값</b>을 써요 — 그 템에 핑크빈 시세가 더 새 날짜로 나오면 그때부터 다시 자동이에요. 칸을 비우고 저장하면 그날 고친 값을 지워요.</span></div>
+    <div class="dbar"><span class="lbl">날짜</span><button class="btn out sq" data-dd="-1" aria-label="하루 전">‹</button><input class="inp" type="date" id="dd" value="${D.replace(/\./g,'-')}" min="2026-06-18" max="${T.replace(/\./g,'-')}" aria-label="고칠 날짜"><button class="btn out sq" data-dd="1" aria-label="하루 뒤" ${D>=T?'disabled':''}>›</button>${D!==T?'<button class="btn out" data-dd="0">오늘로</button>':''}${dl.length?`<span class="mdays"><span class="hint">직접 고친 날</span>${dl.map(d=>`<button type="button" class="tag man" data-go="${d}" title="${d} · ${days[d]}개">${mdS(d)}</button>`).join('')}</span>`:''}</div>
+    <div class="bar tb"><div class="dots">${dot('all','전체',all.length)}${dot('man','직접',cMan)}${dot('nop','가격 없음',cNop,1)}${dot('noi','아이콘 없음',cNoi,1)}${dot('chg','바꾼 것',cChg)}</div>
+      <div class="tbr"><input class="inp srch" id="q" type="search" placeholder="템 이름 찾기" aria-label="템 이름 찾기" value="${esc(S.q)}"><div class="seg" role="group" aria-label="정렬"><button class="${S.sort==='price'?'on':''}" data-s="price">가격순</button><button class="${S.sort==='name'?'on':''}" data-s="name">가나다순</button></div></div></div>
+    ${fragRow()}<div class="card lst ha" style="padding:8px"><div class="head"><span></span><span>아이템</span><span class="hau">지금 쓰는 시세</span><span>${mdS(D)} 시세 (억)</span></div>
+      <div id="rows">${list.length?list.map(dayRowHTML).join(''):'<div class="empty">해당하는 템이 없어요</div>'}</div>
+      <div class="row" style="padding:10px 12px 4px"><input class="inp" id="newn" placeholder="목록에 없는 템 이름" style="flex:1;min-width:160px"><button class="btn out" id="addn">템 추가</button></div></div>
+    <div class="card ${S.paste?'':'hide'}"><textarea class="inp" id="pt" placeholder="한 줄에 하나씩: 템 이름 + 시세 (억)&#10;예) 굶주리는 핏빛 원혼 880&#10;JSON {&quot;템&quot;:880} 도 돼요 · ${mdS(D)} 값으로 들어가요"></textarea><div class="row" style="margin-top:8px"><span class="hint" style="flex:1">붙여넣고 넣기를 누르면 칸이 채워져요. 저장은 따로 눌러야 해요.</span><button class="btn out" id="pgo">넣기</button></div></div>
+    <div class="foot"><button class="btn out" id="pst">붙여넣기</button><span class="sp"></span><button class="btn pri" id="save" ${S.busy?'disabled':''}>${mdS(D)} 저장${cChg?` (${cChg})`:''}</button></div>`;
+  bindTabs();bindPrice(app);
+  app.querySelectorAll('[data-dd]').forEach(b=>b.onclick=()=>goDay(b.dataset.dd==='0'?T:dAdd(S.dd,+b.dataset.dd)));
+  const di=$('#dd');di.onchange=()=>{if(/^\d{4}-\d\d-\d\d$/.test(di.value))goDay(di.value.replace(/-/g,'.'))};
+  $('#save').onclick=async()=>{const p={};let bad=null,set=0,del=0;all.filter(dDirty).forEach(n=>{const t=S.dv[n];if(t===''){p[n]=null;del++;return}const x=parseV(t);if(Number.isNaN(x)||x==='')bad=bad||n;else{p[n]=x;set++}});
+    if(bad){toast(`숫자가 아닌 칸이 있어요: ${bad}`);return}
+    if(!Object.keys(p).length){toast('바꾼 값이 없어요');return}
+    S.busy=true;render();try{await api('/api/admin/price-day',{d:D,p});toast(`${mdS(D)} 시세를 저장했어요${set?` · 직접 ${set}개`:''}${del?` · 다시 자동 ${del}개`:''}`);S.dv={};await refresh();S.reorder=true}catch(e){if(e.status===401){S.ok=false;S.exp=true}toast(e.message)}S.busy=false;render()};
+}
+// 그날 시세·바탕 시세가 같이 쓰는 묶음 (거르기·정렬·찾기·템 추가·붙여넣기·직접 고친 날로 가기)
+function bindPrice(app){
+  app.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{if(S.pv===b.dataset.pv)return;S.pv=b.dataset.pv;S.f='all';S.reorder=true;saveView();render()});
+  app.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.f=b.dataset.f;S.reorder=true;render()});
+  app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.sort=b.dataset.s;S.reorder=true;saveView();render()});
+  const q=$('#q');q.oninput=()=>{S.q=q.value.trim();const l=S.order=shownNames();$('#rows').innerHTML=l.length?l.map(rowFn).join(''):'<div class="empty">해당하는 템이 없어요</div>';bindRows()};
+  bindRows();
+  $('#addn').onclick=()=>{const n=$('#newn').value.trim();if(!n)return;if(!allNames().includes(n))S.extra.push(n);S.q='';S.f='all';S.reorder=true;render();toast(`${n}을(를) 넣었어요. 시세를 적고 저장해 주세요`)};
+  $('#pst').onclick=()=>{S.paste=!S.paste;render();if(S.paste)$('#pt').focus()};
+  $('#pgo').onclick=()=>{const t=$('#pt').value,dv=dayView();let k=0,bad=[];const put=(n,x)=>{if(dv)S.dv[n]=fmt(x);else S.vals[n]=fmt(x);if(!allNames().includes(n))S.extra.push(n);k++};
+    try{const j=JSON.parse(t);if(j&&typeof j==='object')Object.entries(j).forEach(([n,v])=>{const x=parseV(v);if(Number.isNaN(x)||x==='')bad.push(n);else put(n.trim(),x)})}
+    catch(e){t.split(/\n/).forEach(l=>{if(!l.trim())return;const m=l.trim().match(/^(.+?)\s*[:=\t,]?\s*([\d.,]+)\s*억?$/);if(!m){bad.push(l);return}const n=m[1].trim().replace(/[:=,]$/,'').trim(),x=parseV(m[2]);if(!n||Number.isNaN(x)){bad.push(l);return}put(n,x)})}
+    S.reorder=true;render();toast(`${k}개 넣었어요${bad.length?` · 못 읽은 줄 ${bad.length}개`:''}`)};
+}
 function render(){
   const app=$('#app');{const bg=$('#beta-go');if(bg)bg.hidden=!S.ok} // 베타 열기: 로그인했을 때만
   document.body.classList.toggle('in',S.ok);if(!S.ok){const nv=$('#nav');if(nv){nv.hidden=true;nv.innerHTML=''}} // 메뉴도 로그인했을 때만 (로그인 화면은 가운데 좁게)
@@ -536,11 +616,13 @@ function render(){
   if(S.tab==='share')return renderShare(demo);
   if(S.tab==='board')return renderBoard(demo);
   if(S.tab==='ad')return renderAd(demo);
+  if(dayView())return renderDay(demo);
   const all=allNames(),cNop=all.filter(noPrice).length,cNoi=all.filter(noIcon).length,cChg=all.filter(n=>(S.vals[n]??'')!==saved(n)).length,srvOn=Object.keys(S.srv).length>0,cAuto=all.filter(n=>(S.autoP||{})[n]!=null).length;
   if(S.reorder||!S.order){S.order=shownNames();S.reorder=false} // 값을 고칠 때는 줄이 움직이지 않게 순서 고정
   const list=S.order;
   const dot=(k,l,n,w)=>`<button class="dot${S.f===k?' on':''}${w?' w':''}${w&&!n?' zero':''}" data-f="${k}">${l}<span class="num">${n}</span></button>`;
-  app.innerHTML=demo+tabsHTML()+`<div class="mode"><span>ⓘ</span><span>${cAuto?`<b>여기 값은 모든 날짜의 바탕 시세예요.</b> <b>자동</b> 표시가 붙은 ${cAuto}개 템은 핑크빈지지 자동 시세가 시작된 날부터 그날 시세를 써서, 여기 값은 그 전 날짜에만 쓰여요. `:'<b>테스트 기간이라 날짜 구분 없이 시세 한 벌만 써요.</b> 여기서 고치면 사이트의 모든 날짜 물욕 예상가가 이 값으로 바뀌어요. '}${srvOn?'지금 사이트는 <b>여기 저장한 값</b>을 쓰고 있어요.':'아직 저장한 적이 없어서 사이트는 <b>페이지에 들어 있는 비상용 시세</b>를 쓰고 있어요. 칸은 그 값으로 미리 채워 뒀으니, 확인하고 저장하면 그때부터 여기 값이 기준이 돼요.'}</span></div>
+  const fa=firstAuto();
+  app.innerHTML=demo+tabsHTML()+pvSeg()+`<div class="mode"><span>ⓘ</span><span>${cAuto?`<b>바탕 시세</b>는 핑크빈 자동 시세가 시작되기 전 날짜${fa?`(${mdS(dAdd(fa,-1))}까지)`:''}와 자동 시세가 없는 템에만 써요. 요즘 값을 고치려면 <b>그날 시세</b>에서 날짜를 골라 고쳐요. `:'<b>테스트 기간이라 날짜 구분 없이 시세 한 벌만 써요.</b> 여기서 고치면 사이트의 모든 날짜 물욕 예상가가 이 값으로 바뀌어요. '}${srvOn?'지금 사이트는 <b>여기 저장한 값</b>을 쓰고 있어요.':'아직 저장한 적이 없어서 사이트는 <b>페이지에 들어 있는 비상용 시세</b>를 쓰고 있어요. 칸은 그 값으로 미리 채워 뒀으니, 확인하고 저장하면 그때부터 여기 값이 기준이 돼요.'}</span></div>
     <div class="bar tb"><div class="dots">${dot('all','전체',all.length)}${dot('nop','가격 없음',cNop,1)}${dot('noi','아이콘 없음',cNoi,1)}${dot('chg','바꾼 것',cChg)}${cAuto?dot('auto','자동',cAuto):''}</div>
       <div class="tbr"><input class="inp srch" id="q" type="search" placeholder="템 이름 찾기" aria-label="템 이름 찾기" value="${esc(S.q)}"><div class="seg" role="group" aria-label="정렬"><button class="${S.sort==='price'?'on':''}" data-s="price">가격순</button><button class="${S.sort==='name'?'on':''}" data-s="name">가나다순</button></div></div></div>
     ${srvOn?'':'<p class="hint stt"><span class="tag">저장 전</span>사이트는 아직 페이지에 들어 있는 비상용 시세를 써요. 확인하고 저장하면 그때부터 여기 값이 기준이 돼요.</p>'}
@@ -550,17 +632,7 @@ function render(){
     <div class="card ${S.paste?'':'hide'}"><textarea class="inp" id="pt" placeholder="한 줄에 하나씩: 템 이름 + 시세 (억)&#10;예) 굶주리는 핏빛 원혼 880&#10;     익셉셔널 해머 (귀고리): 1,500억&#10;JSON {&quot;템&quot;:880} 도 돼요"></textarea><div class="row" style="margin-top:8px"><span class="hint" style="flex:1">붙여넣고 넣기를 누르면 칸이 채워져요. 저장은 따로 눌러야 해요.</span><button class="btn out" id="pgo">넣기</button></div></div>
     ${srvOn?`<div class="dz"><span class="hint">저장한 시세를 지우면 사이트는 페이지에 들어 있는 비상용 시세로 돌아가요.</span><button class="btn danger${S.arm?' arm':''}" id="del">${S.arm?'한 번 더 누르면 지워요':'저장한 값 지우기'}</button></div>`:''}
     <div class="foot"><button class="btn out" id="pst">붙여넣기</button><span class="sp"></span><button class="btn pri" id="save" ${S.busy?'disabled':''}>저장${cChg?` (${cChg})`:''}</button></div>`;
-  bindTabs();
-  app.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.f=b.dataset.f;S.reorder=true;render()});
-  app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.sort=b.dataset.s;S.reorder=true;saveView();render()});
-  const q=$('#q');q.oninput=()=>{S.q=q.value.trim();const l=S.order=shownNames();$('#rows').innerHTML=l.length?l.map(rowHTML).join(''):'<div class="empty">해당하는 템이 없어요</div>';bindRows()};
-  bindRows();
-  $('#addn').onclick=()=>{const n=$('#newn').value.trim();if(!n)return;if(!allNames().includes(n))S.extra.push(n);S.q='';S.f='all';S.reorder=true;render();toast(`${n}을(를) 넣었어요. 시세를 적고 저장해 주세요`)};
-  $('#pst').onclick=()=>{S.paste=!S.paste;render();if(S.paste)$('#pt').focus()};
-  $('#pgo').onclick=()=>{const t=$('#pt').value;let k=0,bad=[];const put=(n,x)=>{S.vals[n]=fmt(x);if(!allNames().includes(n))S.extra.push(n);k++};
-    try{const j=JSON.parse(t);if(j&&typeof j==='object')Object.entries(j).forEach(([n,v])=>{const x=parseV(v);if(Number.isNaN(x)||x==='')bad.push(n);else put(n.trim(),x)})}
-    catch(e){t.split(/\n/).forEach(l=>{if(!l.trim())return;const m=l.trim().match(/^(.+?)\s*[:=\t,]?\s*([\d.,]+)\s*억?$/);if(!m){bad.push(l);return}const n=m[1].trim().replace(/[:=,]$/,'').trim(),x=parseV(m[2]);if(!n||Number.isNaN(x)){bad.push(l);return}put(n,x)})}
-    S.reorder=true;render();toast(`${k}개 넣었어요${bad.length?` · 못 읽은 줄 ${bad.length}개`:''}`)};
+  bindTabs();bindPrice(app);
   if($('#del'))$('#del').onclick=async()=>{if(!S.arm){S.arm=true;render();setTimeout(()=>{if(S.arm){S.arm=false;render()}},3000);return}
     try{await api('/api/admin/delete',{d:ALL_KEY});toast('저장한 값을 지웠어요. 사이트는 페이지의 비상용 시세로 돌아가요');await refresh();loadVals()}catch(e){if(e.status===401){S.ok=false;S.exp=true}toast(e.message)}render()};
   $('#save').onclick=async()=>{const p={},bad=[];Object.entries(S.vals).forEach(([n,v])=>{if(v==='')return;const x=parseV(v);if(Number.isNaN(x))bad.push(n);else p[n]=x});
@@ -570,7 +642,7 @@ function render(){
 }
 // ── 탭 ──
 // 메뉴 묶음 — 새 탭은 여기 한 줄 [키, 이름, 한 줄 설명] + render()에서 그 키를 그리는 함수로
-const NAV=[['물욕',[['price','물욕 시세','자동 시세가 없는 템·날짜에 쓰는 바탕 시세'],['loot','기본 물욕템','물욕템 획득 기록 창에 처음부터 켜 둘 템'],['tier','등급 기준','물욕 아이콘 테두리 색을 정하는 금액']]],
+const NAV=[['물욕',[['price','물욕 시세','핑크빈 자동 시세 · 날짜별로 직접 고치기 · 바탕 시세'],['loot','기본 물욕템','물욕템 획득 기록 창에 처음부터 켜 둘 템'],['tier','등급 기준','물욕 아이콘 테두리 색을 정하는 금액']]],
   ['보스',[['cry','결정 가격','보스 결정 판매가 · 출시일 · 그래프 점선'],['pre','추천 프리셋','보스 설정 › 프리셋 › 추천 목록']]],
   ['운영',[['stat','방문 통계','이용자 수 · 다시 오는 사람 · 쓰는 모습'],['share','공유 링크','연말 결산 공유 링크'],['board','건의함','글 처리 · 신고 · 열기 설정'],['ad','광고 자리','피드 오른쪽 위 · 유저가 신청한 광고']]]];
 // 탭마다 저장 안 한 것 수 (메뉴 숫자 · 창 닫을 때 물어보기에 같이 씀)
@@ -1144,7 +1216,8 @@ function renderBoard(demo){const app=$('#app'),D=BDA.data;
   app.querySelectorAll('[data-bdl]').forEach(b=>b.onclick=()=>{const v=b.dataset.bdl;if(BDA.arm!==v){BDA.arm=v;render();setTimeout(()=>{if(BDA.arm===v){BDA.arm=null;if(S.tab==='board')render()}},3000);return}
     BDA.arm=null;bdAct({act:'del',...kid(v)},'지웠어요')});
 }
-function bindRows(){document.querySelectorAll('#rows .inp').forEach(i=>{i.oninput=()=>{S.vals[i.dataset.n]=i.value.trim()};i.onchange=()=>{const y=window.scrollY;render();window.scrollTo(0,y)}})}
+function bindRows(){document.querySelectorAll('#rows .inp').forEach(i=>{i.oninput=()=>{if(i.dataset.dn!=null)S.dv[i.dataset.dn]=i.value.trim();else S.vals[i.dataset.n]=i.value.trim()};i.onchange=()=>{const y=window.scrollY;render();window.scrollTo(0,y)}});
+  document.querySelectorAll('#app [data-go]').forEach(b=>b.onclick=()=>goDay(b.dataset.go))} // 직접 고친 날로 가기 (그날 시세)
 // 30분 관리 쿠키가 남아 있으면 바로 들어감
 (async()=>{if(!DEMO){try{await api('/api/admin/login',{});S.ok=true;await refresh();loadVals()}catch(e){}}render()})();
 render();
