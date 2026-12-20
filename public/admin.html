@@ -330,6 +330,8 @@ textarea.inp{width:100%;height:120px;padding:8px 10px;resize:vertical;line-heigh
 .bth .btc p{flex:1;min-width:0;margin:0;display:block;-webkit-line-clamp:unset;overflow:visible;color:var(--sub)}
 .bth .btc small{flex:none}
 .bth .btc .btn{height:24px;padding:0 8px;font-size:12px}
+.bth .btc textarea{flex:1;min-width:0;height:54px;padding:6px 10px;line-height:1.5;resize:vertical}
+.bth .btc .bta{flex:none;display:flex;gap:4px}
 .bth .brp{display:flex;align-items:flex-end;gap:6px}
 .bth .brp textarea{flex:1;min-width:0;height:54px;padding:6px 10px;line-height:1.5;resize:vertical}
 .bth .brp .btn{flex:none}
@@ -1163,7 +1165,7 @@ function renderShare(demo){const app=$('#app'),D=SH.data;
 }
 // ── 건의함 (12.12 · 서버 /api/admin/board { act: list · hide · show · del · status · mute · mode · role }) ──
 // 사이트의 건의 탭 글을 처리: 신고된 글·댓글 가리기/문제없음 · 지우기 · 상태(받음·검토 중·반영됨) · 글쓴이 쓰기 막기 · 운영자 표시 · 건의함 열기(닫음·베타만·모두)
-const BDA={data:null,busy:false,err:'',arm:null,f:'rep',rp:{}}; // rp: 글마다 적던 답변 (다시 그려도 안 사라지게)
+const BDA={data:null,busy:false,err:'',arm:null,f:'rep',rp:{},ed:null}; // ed: 고치는 중인 운영자 답변 {id,t} // rp: 글마다 적던 답변 (다시 그려도 안 사라지게)
 const BDM={off:['닫음','아무도 못 봐요 (베타도)'],admin:['베타만','베타(/beta)에서만 보이고 써요 · 정식은 「건의함은 곧 열려요」'],all:['모두','정식·베타 모두 보이고 써요']};
 const BDS={got:'받음',review:'검토 중',done:'반영됨'},BDW={abuse:'욕설 · 비하',spam:'도배 · 광고',privacy:'개인정보 노출',etc:'기타'};
 function demoBoard(b){const n=Date.now(),h=3600000;
@@ -1175,7 +1177,8 @@ function demoBoard(b){const n=Date.now(),h=3600000;
     reports:[{kind:'p',id:2,reason:'spam',n:2},{kind:'c',id:11,reason:'abuse',n:3}]};
   const B=demoDB.bd,a=b.act||'list',T=b.kind==='c'?B.cmts:B.posts,x=T.find(r=>r.id===+b.id);
   if(a==='list')return JSON.parse(JSON.stringify({posts:B.posts,cmts:B.cmts.filter(c=>c.reps>0||c.hidden),thread:B.cmts.map(c=>({...c,op:!!c.op})),reports:B.reports,mode:B.mode,roles:B.roles}));
-  if(a==='reply'){const t=String(b.body||'').trim().slice(0,1000);if(!t){const e=new Error('답변을 적어 주세요');e.status=400;throw e}if(x){B.cmts.push({id:Date.now(),pid:x.id,nm:'메푸리 개발자',uid:null,op:true,body:t,hidden:0,reps:0,at:Date.now()});x.cmts++}return {ok:true}}
+  if(a==='reply'){const t=String(b.body||'').trim().slice(0,1000);if(!t){const e=new Error('답변을 적어 주세요');e.status=400;throw e}if(x){B.cmts.push({id:Date.now(),pid:x.id,nm:'MEPURI',uid:null,op:true,body:t,hidden:0,reps:0,at:Date.now()});x.cmts++}return {ok:true}}
+  if(a==='edit'){const c=B.cmts.find(r=>r.id===+b.id&&r.op);if(!c){const e=new Error('운영자 답변만 고칠 수 있어요');e.status=404;throw e}c.body=String(b.body||'').trim().slice(0,1000);return {ok:true}}
   const done=()=>{B.reports=B.reports.filter(r=>!(r.kind===(b.kind==='c'?'c':'p')&&r.id===+b.id))};
   if(a==='hide'||a==='show'){if(x){x.hidden=a==='hide'?1:0;if(a==='show')x.reps=0}done();return {ok:true}}
   if(a==='del'){const i=T.indexOf(x);if(i>=0)T.splice(i,1);done();return {ok:true}}
@@ -1209,8 +1212,10 @@ function renderBoard(demo){const app=$('#app'),D=BDA.data;
   // 글 아래: 댓글 줄(운영자 답변은 주황 이름 · 지우기) + 답변 칸 — 답변은 「메푸리 개발자」 이름으로 사이트 댓글에 달려요
   const TH=(D&&D.thread)||[];
   const thread=p=>{const cs=TH.filter(c=>c.pid===p.id);if(p.hidden&&!cs.length)return '';
-    const line=c=>{const ar=BDA.arm==='c:'+c.id;return `<div class="btc${c.op?' op':''}${c.hidden?' hid':''}"><span class="bn">${c.op?'✓ ':''}${esc(c.nm)}</span><p>${esc(c.body)}</p><small>${c.hidden?'가려짐 · ':''}${when(c.at)}</small>${c.op?`<button class="btn danger${ar?' arm':''}" type="button" data-bdl="c:${c.id}">${ar?'한 번 더':'지우기'}</button>`:''}</div>`};
-    return `<div class="bth">${cs.map(line).join('')}${p.hidden?'':`<div class="brp"><textarea class="inp" data-brp="${p.id}" maxlength="1000" placeholder="답변 — 「메푸리 개발자」 이름으로 이 글에 댓글이 달려요" aria-label="「${esc(p.title)}」에 답변">${esc(BDA.rp[p.id]||'')}</textarea><button class="btn pri" type="button" data-brs="${p.id}" ${BDA.busy?'disabled':''}>답변 달기</button></div>`}</div>`};
+    const line=c=>{const ar=BDA.arm==='c:'+c.id,ed=c.op&&BDA.ed&&BDA.ed.id===c.id,nm=c.op?'✓ MEPURI':esc(c.nm);
+      if(ed)return `<div class="btc op"><span class="bn">${nm}</span><textarea class="inp" data-bed="${c.id}" maxlength="1000" aria-label="답변 고치기">${esc(BDA.ed.t)}</textarea><span class="bta"><button class="btn pri" type="button" data-bes="${c.id}" ${BDA.busy?'disabled':''}>저장</button><button class="btn out" type="button" data-bec>취소</button></span></div>`;
+      return `<div class="btc${c.op?' op':''}${c.hidden?' hid':''}"><span class="bn">${nm}</span><p>${esc(c.body)}</p><small>${c.hidden?'가려짐 · ':''}${when(c.at)}</small>${c.op?`<span class="bta"><button class="btn out" type="button" data-bee="${c.id}">수정</button><button class="btn danger${ar?' arm':''}" type="button" data-bdl="c:${c.id}">${ar?'한 번 더':'지우기'}</button></span>`:''}</div>`};
+    return `<div class="bth">${cs.map(line).join('')}${p.hidden?'':`<div class="brp"><textarea class="inp" data-brp="${p.id}" maxlength="1000" placeholder="답변 — 「MEPURI」 이름으로 이 글에 댓글이 달려요" aria-label="「${esc(p.title)}」에 답변">${esc(BDA.rp[p.id]||'')}</textarea><button class="btn pri" type="button" data-brs="${p.id}" ${BDA.busy?'disabled':''}>답변 달기</button></div>`}</div>`};
   const cmt=c=>{const pp=P.find(p=>p.id===c.pid);return `<div class="bdr${c.hidden?' hid':''}"><div class="bt"><div class="bh"><b>댓글</b>${c.hidden?'<span class="tag o">가려짐</span>':''}${isRep('c',c)?`<span class="tag e">신고 · ${esc(repT('c',c.id))}</span>`:''}</div><p>${esc(c.body)}</p>
       <small>${who(c)} · ${when(c.at)}${pp?` · 글 「${esc(pp.title)}」`:''}</small></div><div class="ba"><div class="bdb">${acts('c',c)}</div></div></div>`};
   const body=!D?`<div class="card empty">${BDA.busy?'불러오는 중…':esc(BDA.err||'')}</div>`:`
@@ -1226,8 +1231,13 @@ function renderBoard(demo){const app=$('#app'),D=BDA.data;
   app.querySelectorAll('[data-bdm]').forEach(b=>b.onclick=()=>{const m=b.dataset.bdm;if(!D||D.mode===m)return;bdAct({act:'mode',mode:m},`건의함: ${BDM[m][0]}`)});
   app.querySelectorAll('[data-bf]').forEach(b=>b.onclick=()=>{BDA.f=b.dataset.bf;render()});
   app.querySelectorAll('[data-brp]').forEach(t=>t.oninput=()=>{BDA.rp[t.dataset.brp]=t.value});
+  app.querySelectorAll('[data-bee]').forEach(b=>b.onclick=()=>{const id=+b.dataset.bee,c=((BDA.data&&BDA.data.thread)||[]).find(x=>x.id===id);if(!c)return;BDA.ed={id,t:c.body};render();const t=app.querySelector('[data-bed]');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}});
+  app.querySelectorAll('[data-bed]').forEach(t=>t.oninput=()=>{if(BDA.ed)BDA.ed.t=t.value});
+  app.querySelectorAll('[data-bec]').forEach(b=>b.onclick=()=>{BDA.ed=null;render()});
+  app.querySelectorAll('[data-bes]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.bes,t=((BDA.ed&&BDA.ed.t)||'').trim();if(!t){toast('답변을 적어 주세요');return}
+    const y=window.scrollY;if(await bdAct({act:'edit',id,body:t},'답변을 고쳤어요 · 사이트엔 「수정됨」 표시 없이 바뀌어요')){BDA.ed=null;render()}window.scrollTo(0,y)});
   app.querySelectorAll('[data-brs]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.brs,t=(BDA.rp[id]||'').trim();if(!t){toast('답변을 적어 주세요');return}
-    const y=window.scrollY;if(await bdAct({act:'reply',id,body:t},'답변을 달았어요 · 사이트 건의 탭에 「메푸리 개발자」로 보여요')){delete BDA.rp[id];render()}window.scrollTo(0,y)});
+    const y=window.scrollY;if(await bdAct({act:'reply',id,body:t},'답변을 달았어요 · 사이트 건의 탭에 「MEPURI」로 보여요')){delete BDA.rp[id];render()}window.scrollTo(0,y)});
   app.querySelectorAll('[data-bst]').forEach(b=>b.onclick=()=>{const [id,v]=b.dataset.bst.split(':');bdAct({act:'status',id:+id,status:v},`상태: ${BDS[v]}`)});
   app.querySelectorAll('[data-bhi]').forEach(b=>b.onclick=()=>bdAct({act:'hide',...kid(b.dataset.bhi)},'가렸어요 · 되살릴 수 있어요'));
   app.querySelectorAll('[data-bsh]').forEach(b=>b.onclick=()=>bdAct({act:'show',...kid(b.dataset.bsh)},'되살렸어요'));

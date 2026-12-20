@@ -773,7 +773,7 @@ async function lootPrices(req, env, url, cors) {
   }
   if (p === '/api/admin/stats') return json(await statAdmin(env.DB, body), 200, { ...noStore(), ...keep });
   if (p === '/api/admin/shares') return json(await shareAdminList(env.DB), 200, { ...noStore(), ...keep });
-  if (p === '/api/admin/board') return json(await boardAdmin(env.DB, body), 200, { ...noStore(), ...keep }); // 건의함 처리 { act: list·hide·show·del·status·mute·mode·role·reply }
+  if (p === '/api/admin/board') return json(await boardAdmin(env.DB, body), 200, { ...noStore(), ...keep }); // 건의함 처리 { act: list·hide·show·del·status·mute·mode·role·reply·edit }
   if (p === '/api/admin/share-del') {
     const id = String(body.id || '');
     if (!SHARE_ID.test(id)) throw new HttpError(400, 'ID', '링크 주소가 이상해요');
@@ -1155,9 +1155,9 @@ async function ensureBoardSchema(db) {
 async function boardConf(db, k, def) { try { const r = await db.prepare('SELECT v FROM site_conf WHERE k = ?1').bind(k).first(); return r ? JSON.parse(r.v) : def; } catch { return def; } }
 async function boardName(who) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mepuri-board-nm|' + who))); return BOARD_MON[(h[0] << 8 | h[1]) % BOARD_MON.length] + ' #' + String((h[2] << 16 | h[3] << 8 | h[4]) % 10000).padStart(4, '0'); }
 const boardRole = (roles, uid) => (uid != null && roles && roles[uid]) || null; // { r:'dev'|'admin', n:'표시 이름' }
-const BOARD_OP = 'op'; // 관리 화면에서 단 답변 (12.21) — 계정 없이 who='op' · 늘 개발자 표시
+const BOARD_OP = 'op'; // 관리 화면에서 단 답변 (12.21) — 계정 없이 who='op' · 사이트엔 늘 「MEPURI」 + 개발자 표시(주황)
 const boardOut = (r, roles, myUid, mine) => {
-  const ro = r.who === BOARD_OP ? { r: 'dev', n: r.nm } : boardRole(roles, r.uid);
+  const ro = r.who === BOARD_OP ? { r: 'dev', n: 'MEPURI' } : boardRole(roles, r.uid);
   return { id: r.id, nm: ro && ro.n ? ro.n : r.nm, role: ro ? ro.r : '', guest: r.uid == null && r.who !== BOARD_OP, at: r.at, hearts: r.hearts, mine: !!mine, ...(r.title != null ? { title: r.title, body: r.body, status: r.status, cmts: r.cmts } : { body: r.body }) };
 };
 async function boardMuteCheck(db, who) {
@@ -1327,16 +1327,22 @@ async function boardAdmin(db, body) {
     await db.prepare('UPDATE board_posts SET status = ?2 WHERE id = ?1').bind(id, s).run();
     return { ok: true };
   }
-  if (act === 'reply') { // 관리 화면에서 답변 (12.21) — 「메푸리 개발자」(운영자 표시에 개발자 이름을 정해 뒀으면 그 이름) 댓글로
+  if (act === 'reply') { // 관리 화면에서 답변 (12.21) — 「MEPURI」 댓글로
     const text = boardTxt(body.body, 1000);
     if (!text) throw new HttpError(400, 'EMPTY', '답변을 적어 주세요');
     const p = await db.prepare('SELECT id FROM board_posts WHERE id = ?1').bind(id).first();
     if (!p) throw new HttpError(404, 'NOT_FOUND', '없는 글이에요');
-    const dev = Object.values(await boardConf(db, 'boardRoles', {})).find(x => x && x.r === 'dev');
-    const nm = (dev && dev.n) || '메푸리 개발자';
+    const nm = 'MEPURI';
     const c = await db.prepare('INSERT INTO board_cmts (pid, who, uid, nm, body, at) VALUES (?1, ?2, NULL, ?3, ?4, ?5) RETURNING id').bind(p.id, BOARD_OP, nm, text, Date.now()).first();
     await db.prepare('UPDATE board_posts SET cmts = cmts + 1 WHERE id = ?1').bind(p.id).run();
     return { ok: true, id: c ? c.id : null, nm };
+  }
+  if (act === 'edit') { // 운영자 답변 고치기 (12.21) — 사이트엔 「수정됨」 표시 없음
+    const text = boardTxt(body.body, 1000);
+    if (!text) throw new HttpError(400, 'EMPTY', '답변을 적어 주세요');
+    const r = await db.prepare('UPDATE board_cmts SET body = ?2 WHERE id = ?1 AND who = ?3').bind(id, text, BOARD_OP).run();
+    if (!(r.meta && r.meta.changes)) throw new HttpError(404, 'NOT_FOUND', '운영자 답변만 고칠 수 있어요');
+    return { ok: true };
   }
   if (act === 'mute') { // 글쓴이 쓰기 막기 (분, 0이면 풀기)
     const row = await db.prepare(`SELECT who FROM ${tbl} WHERE id = ?1`).bind(id).first();

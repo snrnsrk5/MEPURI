@@ -7819,7 +7819,7 @@ function sample(){
 }
 /* ---------- state ---------- */
 const KEY='mepuri-test-v1';
-const NEWS={"v":"0.26.1","d":"2026-12-21","l":["물욕 기록 창에 예전에 꺼 둔 템도 다시 보여요","건의함에 운영자 답변이 달려요","맨 아래 「초기화」 버튼을 뺐어요 (설정 › 내 데이터에 있어요)"],"prev":[{"v":"0.26.0","d":"2026-12-17","l":["새 「피드」 탭에서 이번 주 남은 보스·진행 중인 메이플 이벤트·썬데이 메이플을 한눈에 봐요","「보스 현황」이 「기록」이 됐고, 보스 편집도 기록 탭 안에서 해요","프리셋·전투력 추천·다른 캐릭터 목록 가져오기로 주간 보스를 한 번에 넣어요","인벤토리 캡처를 붙여 넣으면 메소·솔 에르다 조각을 읽어 사냥 수익을 적어요","수익 통계에서 결정·물욕·사냥을 골라서 볼 수 있어요","챌린저스 시즌 5 힐데를 기록할 수 있어요","「건의」 탭에서 바라는 점을 남기고 공감할 수 있어요","2026 메푸리 결산이 열렸어요"]},{"v":"0.25.4","d":"2026-11-02","l":["지난 주·달을 볼 때 일간·월간 보스가 없어도 그 칸을 눌러 채울 수 있어요"]}]};
+const NEWS={"v":"0.26.1","d":"2026-12-21","l":["물욕 기록 창에 예전에 꺼 둔 템도 다시 보여요","건의함에 운영자 답변이 달려요","맨 아래 「초기화」 버튼을 뺐어요 (설정 › 내 데이터에 있어요)","건의 탭에서 새로고침하면 예시 글이 보이던 문제를 고쳤어요","피드 소식에서 지난 업데이트도 볼 수 있어요"],"prev":[{"v":"0.26.0","d":"2026-12-17","l":["새 「피드」 탭에서 이번 주 남은 보스·진행 중인 메이플 이벤트·썬데이 메이플을 한눈에 봐요","「보스 현황」이 「기록」이 됐고, 보스 편집도 기록 탭 안에서 해요","프리셋·전투력 추천·다른 캐릭터 목록 가져오기로 주간 보스를 한 번에 넣어요","인벤토리 캡처를 붙여 넣으면 메소·솔 에르다 조각을 읽어 사냥 수익을 적어요","수익 통계에서 결정·물욕·사냥을 골라서 볼 수 있어요","챌린저스 시즌 5 힐데를 기록할 수 있어요","「건의」 탭에서 바라는 점을 남기고 공감할 수 있어요","2026 메푸리 결산이 열렸어요"]},{"v":"0.25.4","d":"2026-11-02","l":["지난 주·달을 볼 때 일간·월간 보스가 없어도 그 칸을 눌러 채울 수 있어요"]}]};
 const HAD_DATA=(()=>{try{return !!BLS.getItem(KEY)}catch(e){return false}})(); // 이 기기에 전에 쓰던 기록이 있었나 (패치 노트는 쓰던 사람에게만)
 const BETA_FRESH=BETA&&!HAD_DATA&&(()=>{try{return !!BLS.raw.getItem(KEY)}catch(e){return false}})(); // 베타: 베타 칸은 비었고 이 기기에 정식 기록은 있음
 let BETA_NOSAVE=false; // 베타: 이 기기 저장 공간(정식과 같이 씀)이 빠듯하면 베타 기록을 비우고 이번엔 저장 안 함 → 정식 기록이 저장될 자리를 남김
@@ -8885,7 +8885,14 @@ async function bdApi(op,body){
   if(op==='report')return {ok:true};
   if(op==='delete'){if(body.kind==='p')D.posts=D.posts.filter(p=>p.id!==body.id);else D.posts.forEach(p=>{p.comments=p.comments.filter(c=>c.id!==body.id)});return {ok:true}}
   err('없는 주소예요')}
+// 12.21: 새로고침하면 서버 확인(/api/health)보다 건의함이 먼저 그려져 예시 글(bdDemo)이 뜨고 그대로 남던 것 → 웹 주소에선 확인이 끝날 때까지 기다림(불러오는 중) · 끝나면 bdReLive
+const bdHold=()=>!bdLive()&&/^https?:$/.test(location.protocol)&&!window.HEALTH_DONE;
+function bdReLive(){if(typeof BD==='undefined')return;
+  if(BD.wait){BD.wait=false;BD.busy=false;bdLoad(true)}else if(BD.d&&BD.live===false&&bdLive()){BD.d=null;BD.demo=null;if(st.tab==='board')bdLoad(true)}
+  if(typeof HM_BD!=='undefined'&&HM_BD.wait){HM_BD.wait=false;hmBdLoad()}}
 async function bdLoad(quiet){if(BD.busy)return;BD.busy=true;if(!quiet&&st.tab==='board')bdPaint();
+  if(bdHold()){BD.wait=true;return} /* busy 그대로 = 불러오는 중 */
+  BD.live=bdLive();
   try{BD.d=await bdApi('list',{sort:BD.sort});BD.err=''}catch(e){BD.err=e.message}
   BD.busy=false;if(st.tab==='board')bdPaint()}
 function bdPaint(){const v=document.getElementById('app')||document.getElementById('view');if(!v||st.tab!=='board')return;const ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,se=ae&&ae.selectionEnd;
@@ -11818,7 +11825,7 @@ const hmDow=d=>DOW[sxD(d).getUTCDay()];
 function hmEvLoad(){if(HM_EV.busy||Date.now()-HM_EV.at<600e3)return;HM_EV.busy=true;
   fetch('/api/events',{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject(r.status)).then(j=>{HM_EV.d=j;HM_EV.err=''}).catch(()=>{HM_EV.err='load'})
     .finally(()=>{HM_EV.busy=false;HM_EV.at=Date.now();if(st.tab==='home')render()})}
-function hmBdLoad(){if(HM_BD.busy||Date.now()-HM_BD.at<300e3)return;HM_BD.busy=true;
+function hmBdLoad(){if(HM_BD.busy||Date.now()-HM_BD.at<300e3)return;if(bdHold()){HM_BD.wait=true;return}HM_BD.busy=true;
   bdApi('list',{sort:'hot'}).then(j=>{HM_BD.d=((j&&j.posts)||[]).slice(0,3);HM_BD.off=false}).catch(e=>{HM_BD.d=null;HM_BD.off=e&&e.code==='BOARD_OFF'})
     .finally(()=>{HM_BD.busy=false;HM_BD.at=Date.now();if(st.tab==='home')render()})}
 // 진행 중인 이벤트: 끝난 건 빼고 — 진행 중은 곧 끝나는 순, 시작 전은 뒤에 곧 시작하는 순
@@ -11963,8 +11970,9 @@ function hmActRow(x){const v=x.cl.reduce((a,e)=>a+(e.v||0),0),B=[...new Set(x.cl
 // 소식: 결산은 따로 한 장 · 나머지는 예전 소식 창 줄
 function hmNewsH(){let L=[];try{L=ntcItems()}catch(e){console.error(e)}
   if(!HM_FRESH){HM_FRESH=new Set(L.filter(ntcIsNew).map(x=>x.id));if(HM_FRESH.size)ntcAdd('seen',[...HM_FRESH])}
-  const F=HM_FRESH,rc=L.find(x=>x.k==='rc'),old=x=>x.k==='up'&&!F.has(x.id)&&typeof NEWS!=='undefined'&&NEWS&&NEWS.d&&dnum(REAL)-dnum(NEWS.d)>30,R=L.filter(x=>x.k!=='rc'&&!old(x)); // 12.16 한 달 지난 업데이트(이미 봄)는 소식에서 뺌
-  return {rc:rc?`<div class="hm-nlist hm9-rcw">${hmRcRow(F.has(rc.id))}</div>`:'',rows:R.length?`<div class="hm-nbox hm-nlist">${R.map(x=>ntcRow(x,F.has(x.id))).join('')}</div>`:''}}
+  const F=HM_FRESH,rc=L.find(x=>x.k==='rc'),R=L.filter(x=>x.k!=='rc'); // 12.21 사용자 「업데이트 소식도 쌓이는 게」 → 한 달 지난 업데이트도 빼지 않음(12.16 규칙 되돌림) + 지난 판 2개(NEWS.prev)를 아래에 — 누르면 그 판 패치 노트
+  const pv=st.newsOff||typeof NEWS==='undefined'||!NEWS||!Array.isArray(NEWS.prev)?[]:NEWS.prev.filter(x=>x&&x.v&&Array.isArray(x.l)&&x.l.length).slice(0,2);
+  return {rc:rc?`<div class="hm-nlist hm9-rcw">${hmRcRow(F.has(rc.id))}</div>`:'',rows:R.length||pv.length?`<div class="hm-nbox hm-nlist">${R.map(x=>ntcRow(x,F.has(x.id))).join('')}${pv.map(hmVRow).join('')}</div>`:''}}
 const hmMore=(l,go)=>go[0]==='h'?`<a class="hmF-more" href="${go}" target="_blank" rel="noopener">${l}${NTC_I.ext.replace('width="13" height="13"','width="11" height="11"')}</a>`:`<button type="button" class="hmF-more" data-hmgo="${go}">${l}${NTC_I.chev.replace('width="16" height="16"','width="12" height="12"')}</button>`;
 const hmFoot=()=>`<div class="hm-foot2"><span>Data based on NEXON Open API${pbCredit()}</span><span>MapleStory © NEXON Korea Corp. · 메푸리는 넥슨과 관련 없는 비공식 팬 사이트예요.</span></div>`;
 // 12.13 (GPT 시안 A6): 첫 방문 — 캐릭터가 없을 때 「이번 주 잡은 보스부터 기록해 보세요」 + 보스 얼굴 + [캐릭터 추가] [추천 프리셋 둘러보기]
@@ -12461,7 +12469,7 @@ function hmNRow(x,isNew){const K=NTC_K[x.k]||NTC_K.gj,op=!!x.b&&ui.ntcOpen===x.i
     ${isNew?'<i class="ntc-new" title="새 소식"></i>':''}<span class="ntc-chev">${NTC_I.chev}</span></button>
     ${op?`<div class="ntc-body"><p>${esc(x.b)}</p>${acts}</div>`:''}</div>`}
 // 지난 업데이트 줄 (NEWS.prev) — 누르면 그 버전 패치 노트 창
-const hmVRow=x=>`<div class="ntc-row nt-up old"><button type="button" class="ntc-main" data-hmv="${esc(x.v)}" aria-haspopup="dialog"><span class="ntc-ic">${NTC_I.spark}</span><span class="ntc-tx"><span class="ntc-t">v${esc(x.v)} 업데이트</span><span class="ntc-s"><span>${x.d?md(hmD(x.d))+" · ":""}${esc(x.l[0])}</span></span></span><span class="ntc-chev">${NTC_I.chev}</span></button></div>`;
+const hmVRow=x=>ntcRow({id:'upv-'+x.v,k:'up',t:`v${x.v} 업데이트`,s:`${x.d?ntcD(x.d)+' · ':''}패치 노트 보기`},false).replace(`data-ntc="upv-${esc(x.v)}"`,`data-hmv="${esc(x.v)}" aria-haspopup="dialog"`); // 12.21: 지난 판 줄 = 지금 업데이트 줄과 같은 부품(칩 · 날짜 · 패치 노트 보기) — 누르면 그 판 패치 노트
 // 탭 줄 「오늘」 점: 안 본 소식 수 (새 버전 소식을 끈 사람은 업데이트는 빼고)
 function hmNewCount(){try{return ntcItems().filter(x=>ntcIsNew(x)&&!(x.k==='up'&&st.newsOff)).length}catch(e){return 0}}
 // 인기 건의 목록 (건의함 인기순 위 3개): 쓴 사람 몬스터 그림(건의함과 같은 이모지 · 회색 바탕) · 상태 칩 · 하트·댓글
@@ -15508,7 +15516,7 @@ function syncClock(r){const d=Date.parse(r.headers.get('date')||'');if(!d)return
 let SAME_API=false; // 이 사이트를 메푸리 Worker가 보여주는 중이면 같은 주소의 /api 를 자동으로 씀
 const savedBase=()=>{try{return (BLS.getItem(APIKEY)||'').trim().replace(/\/+$/,'')}catch(e){return ''}};
 const apiBase=()=>SAME_API?location.origin:savedBase(); // 실서버에선 늘 이 사이트 서버 (예전에 적어 둔 주소는 무시)
-if(/^https?:$/.test(location.protocol))fetch('/api/health',{cache:'no-store'}).then(r=>{syncClock(r);return r.ok?r.json():null}).then(j=>{if(j&&j.service==='mepuri-api'){SAME_API=true;{const hb=document.getElementById('help-btn');if(hb)hb.hidden=true} /* 실서버에선 테스트 설정 숨김 (X4) */lootServerLoad();if(ui.modal)renderLayer();fixLooks();cloudInit().finally(()=>{crysReady();statPv()});setTimeout(statPv,5000);chalLater(1500);setTimeout(staleRefresh,6000)}}).catch(()=>{});
+if(/^https?:$/.test(location.protocol))fetch('/api/health',{cache:'no-store'}).then(r=>{syncClock(r);return r.ok?r.json():null}).then(j=>{if(j&&j.service==='mepuri-api'){SAME_API=true;{const hb=document.getElementById('help-btn');if(hb)hb.hidden=true} /* 실서버에선 테스트 설정 숨김 (X4) */lootServerLoad();if(ui.modal)renderLayer();fixLooks();cloudInit().finally(()=>{crysReady();statPv()});setTimeout(statPv,5000);chalLater(1500);setTimeout(staleRefresh,6000)}}).catch(()=>{}).finally(()=>{window.HEALTH_DONE=true;if(typeof bdReLive==='function')bdReLive()});
 const setApiBase=v=>{try{v?BLS.setItem(APIKEY,v.trim().replace(/\/+$/,'')):BLS.removeItem(APIKEY)}catch(e){}};
 const apiOn=()=>!!(apiBase()||nxKey());
 // 이 사이트 서버로 조회할 때는 구글 로그인이 필요함 (서버가 막음) — 로그인 기능이 켜져 있고 아직 로그인 안 했으면 true
