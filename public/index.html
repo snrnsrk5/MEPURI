@@ -7819,7 +7819,7 @@ function sample(){
 }
 /* ---------- state ---------- */
 const KEY='mepuri-test-v1';
-const NEWS={"v":"0.26.0","d":"2026-12-17","l":["새 「피드」 탭에서 이번 주 남은 보스·진행 중인 메이플 이벤트·썬데이 메이플을 한눈에 봐요","「보스 현황」이 「기록」이 됐고, 보스 편집도 기록 탭 안에서 해요","프리셋·전투력 추천·다른 캐릭터 목록 가져오기로 주간 보스를 한 번에 넣어요","인벤토리 캡처를 붙여 넣으면 메소·솔 에르다 조각을 읽어 사냥 수익을 적어요","수익 통계에서 결정·물욕·사냥을 골라서 볼 수 있어요","챌린저스 시즌 5 힐데를 기록할 수 있어요","「건의」 탭에서 바라는 점을 남기고 공감할 수 있어요","2026 메푸리 결산이 열렸어요"],"prev":[{"v":"0.25.4","d":"2026-11-02","l":["지난 주·달을 볼 때 일간·월간 보스가 없어도 그 칸을 눌러 채울 수 있어요"]},{"v":"0.25.3","d":"2026-10-30","l":["보스 설정에서 일간·월간 보스도 과거부터 넣을 수 있어요","보스 현황에서 지난 주 일간 보스를 채울 수 있어요"]}]};
+const NEWS={"v":"0.26.1","d":"2026-12-21","l":["물욕 기록 창에 예전에 꺼 둔 템도 다시 보여요","건의함에 운영자 답변이 달려요","맨 아래 「초기화」 버튼을 뺐어요 (설정 › 내 데이터에 있어요)"],"prev":[{"v":"0.26.0","d":"2026-12-17","l":["새 「피드」 탭에서 이번 주 남은 보스·진행 중인 메이플 이벤트·썬데이 메이플을 한눈에 봐요","「보스 현황」이 「기록」이 됐고, 보스 편집도 기록 탭 안에서 해요","프리셋·전투력 추천·다른 캐릭터 목록 가져오기로 주간 보스를 한 번에 넣어요","인벤토리 캡처를 붙여 넣으면 메소·솔 에르다 조각을 읽어 사냥 수익을 적어요","수익 통계에서 결정·물욕·사냥을 골라서 볼 수 있어요","챌린저스 시즌 5 힐데를 기록할 수 있어요","「건의」 탭에서 바라는 점을 남기고 공감할 수 있어요","2026 메푸리 결산이 열렸어요"]},{"v":"0.25.4","d":"2026-11-02","l":["지난 주·달을 볼 때 일간·월간 보스가 없어도 그 칸을 눌러 채울 수 있어요"]}]};
 const HAD_DATA=(()=>{try{return !!BLS.getItem(KEY)}catch(e){return false}})(); // 이 기기에 전에 쓰던 기록이 있었나 (패치 노트는 쓰던 사람에게만)
 const BETA_FRESH=BETA&&!HAD_DATA&&(()=>{try{return !!BLS.raw.getItem(KEY)}catch(e){return false}})(); // 베타: 베타 칸은 비었고 이 기기에 정식 기록은 있음
 let BETA_NOSAVE=false; // 베타: 이 기기 저장 공간(정식과 같이 씀)이 빠듯하면 베타 기록을 비우고 이번엔 저장 안 함 → 정식 기록이 저장될 자리를 남김
@@ -7944,7 +7944,7 @@ const lootTouched=(id,n)=>{const c=cfgOf(id),o=c.loot[n];return c.custom.include
 let LOOT_ON_SRV=null,LOOT_ADD_SRV=null;
 function lootDefault(id,n,diff){const bn=BY[id].name,L0=LOOT[bn]||{},d=diff&&((L0[diff]&&L0[diff].some(x=>x[0]===n))||lootAddOf(bn,diff).includes(n))?diff:Object.keys(L0).find(k=>L0[k].some(x=>x[0]===n));
   if(!d)return true;const s=LOOT_ON_SRV&&LOOT_ON_SRV[bn+'|'+d];if(Array.isArray(s))return s.includes(n);const r=(L0[d]||[]).find(x=>x[0]===n);return r?r[1]:true} // 추가한 템은 처음엔 켬
-function isOn(id,n,diff){const o=cfgOf(id).loot[n];return o&&typeof o.on==='boolean'?o.on:lootDefault(id,n,diff)}
+function isOn(id,n,diff){return lootDefault(id,n,diff)} // 12.21: 늘 관리 화면·페이지 기본값만 — 예전 보상 탭에서 사람마다 껐던 값(cfg.loot[템].on)은 끄고 켤 화면이 없어져 안 씀 (기록엔 그대로 남김)
 // 물욕템 기본 시세(억) — 9/29 본서버 시세를 반올림 (10억↓ 1억 · 50억↓ 5억 · 100억↓ 10억 · 500억↓ 50억 · 1000억↓ 100억 단위).
 // 보상 탭에 직접 적은 값이 있으면 그게 우선. 상자는 고른 결과 템의 시세로 계산
 function lootUserPrice(id,n){const o=cfgOf(id).loot[n];return (o&&o.price)||''}
@@ -8634,7 +8634,7 @@ function bossCard(c,s){
           <div class="opts" data-scroll="loot-${c.id}-${s.boss}">${opts.length?opts.map(n=>{const on=loot.includes(n),bx=boxOf(n),sub=((c.lootSub||{})[lootKey(c,s.boss)]||{})[n];
             const row=`<button class="opt${on?' on':''}" type="button" data-opt="${esc(n)}" aria-pressed="${on}"><span class="cb">${on?I.check():''}</span><span class="gem">${lootIcon(n)}</span><span style="flex:1">${esc(n)}</span></button>`;
             return !(on&&bx)?row:`<div class="bxg${sub?'':' none'}">`+row+
-            (`<div class="bxr"><span class="bxl">${I.corner}${sub?'이 상자에서 나온 것':'이 상자에서 뭐가 나왔나요?'}</span><div class="bxo">${bx.opts.map(([k,full])=>`<button type="button" class="${sub===full?'on':''}${k==='꽝'?' trash':''}" data-bsub="${esc(n)}|${esc(full)}" title="${esc(full)}"><span class="bi">${k==='꽝'?TRASH.replace(/13/g,'16'):(ITEM_ICONS[full]?`<img src="${ITEM_ICONS[full]}" alt="">`:I.gem)}</span>${esc(k)}</button>`).join('')}</div>${sub?'':'<span class="bxw">안 고르면 수익 관리에서 빠져요</span>'}</div></div>`)}).join(''):`<span class="s">기록할 물욕템이 없어요. 보상 탭에서 켜 주세요.</span>`}</div>
+            (`<div class="bxr"><span class="bxl">${I.corner}${sub?'이 상자에서 나온 것':'이 상자에서 뭐가 나왔나요?'}</span><div class="bxo">${bx.opts.map(([k,full])=>`<button type="button" class="${sub===full?'on':''}${k==='꽝'?' trash':''}" data-bsub="${esc(n)}|${esc(full)}" title="${esc(full)}"><span class="bi">${k==='꽝'?TRASH.replace(/13/g,'16'):(ITEM_ICONS[full]?`<img src="${ITEM_ICONS[full]}" alt="">`:I.gem)}</span>${esc(k)}</button>`).join('')}</div>${sub?'':'<span class="bxw">안 고르면 수익 관리에서 빠져요</span>'}</div></div>`)}).join(''):`<span class="s">이 난이도엔 기록할 물욕템이 없어요.</span>`}</div>
         </div>`:''}
       </div>
     </div></div>`;
@@ -9259,7 +9259,7 @@ function statusView(){
       <div class="panel sp"><div class="inner"><div class="fbody" data-scroll="st-left">
         <div class="fsec"><div class="fhead">캐릭터<span style="font-size:12px;color:var(--muted)">주간 클리어</span></div>${charList()}<small class="st-tbl">결정 가격 · 일간·주간 ${tblLabel(TODAY,'W')} · 월간 ${tblLabel(TODAY,'M')} 표 기준</small></div>
       </div>${(b=>b?`<div class="ed-pin">${b}</div>`:'')(edBlock(c))}</div></div>
-      <div class="foot"><span>Data based on NEXON Open API${pbCredit()}${SAME_API?' · <a class="linkish" href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>':''}</span><button class="linkish danger-link" type="button" id="reset">${EMPTY_START?'초기화':'예시 데이터로 초기화'}</button></div>${LEGAL}
+      <div class="foot"><span>Data based on NEXON Open API${pbCredit()}${SAME_API?' · <a class="linkish" href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>':''}</span></div>${LEGAL}
     </aside>
     <section class="col-r${ui.bsEdit?' bs-edit':''}">${ui.bsEdit?`<span class="bs-etag">보스 편집 중 · ${nmH(c)}</span>`:''}${saveStrip()}
       <div class="bar"><div class="dots" role="tablist">${[['all','전체'],['D','일간'],['W','주간'],['M','월간'],...(ui.bsEdit?[]:[['H',H_NM]])].map(([v,l])=>`<button class="dot${f===v?' on':''}${counts[v]?'':' zero'}" type="button" role="tab" aria-selected="${f===v}"${counts[v]||f===v||v==='H'||(!VIEW_OFF&&!ui.bsEdit&&(v==='D'||v==='M'))||(VIEW_OFF&&v!=='all'&&(fillBar(c,v)||addBar(c,v)))?'':' disabled'} data-filter="${v}">${l} <span class="num">${counts[v]}</span></button>`).join('')}</div>

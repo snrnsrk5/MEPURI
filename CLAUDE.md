@@ -20,7 +20,7 @@
 ## 구조
 | 경로 | 내용 |
 |---|---|
-| `public/index.html` | **정식** 사이트 (한 파일 앱, v0.26.0) — `node tools/build-live.mjs`로 베타에서 만듦, 직접 고치지 않기 |
+| `public/index.html` | **정식** 사이트 (한 파일 앱, v0.26.1) — `node tools/build-live.mjs`로 베타에서 만듦, 직접 고치지 않기 |
 | `beta/index.html` | **베타** (worker.js가 import해서 `/beta/`로 줌, 관리자 쿠키 있어야 들어감) |
 | `worker.js` | API 전부 (로그인·계정 저장·넥슨 조회·공유 링크·건의함·관리자) — 맨 위 주석에 주소 목록 |
 | `schema.sql` | D1 표 (Worker도 처음 쓸 때 CREATE TABLE IF NOT EXISTS) |

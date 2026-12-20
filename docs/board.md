@@ -16,7 +16,8 @@
 - 열기: `site_conf` `boardMode` = `'all'`(처음 값 — v0.26.0 12.17부터 정식에서 엶) · `'admin'`(베타만) · `'off'`. 관리 화면 건의함 탭에서 바꿈.
 - 금칙어(서버 목록 + 주소·광고 모양) → 저장 안 하고 쓰기 막기 10분 → 1시간 → 1일.
 - 비회원 댓글: 비밀값 `TURNSTILE_SECRET` + 변수 `TURNSTILE_SITE` 를 넣으면 Turnstile 확인 (없으면 건너뜀). **화면 쪽 위젯은 키 받은 뒤 붙이기.**
-- 관리: `POST /api/admin/board { act: list · hide · show · del · status · mute · mode · role }`
+- 관리: `POST /api/admin/board { act: list · hide · show · del · status · mute · mode · role · reply }`
+  - reply (12.21): 관리 화면 글마다 「답변」 칸 → 「메푸리 개발자」(운영자 표시에 개발자 이름을 정해 뒀으면 그 이름) 댓글로 달림 · `board_cmts.who = 'op'`(계정 없음) · 사이트엔 늘 개발자 표시(M · 주황 체크) · 관리 화면에서 글 아래 댓글 줄과 같이 보이고 지울 수 있음
   - `role`: 글/댓글 id로 그 계정에 `dev`(주황)/`admin`(파랑) 표시 + 보일 이름 → `site_conf boardRoles`.
 - 표: `board_posts` · `board_cmts` · `board_hearts` · `board_reports` · `board_mute` (`schema.sql`).
 
