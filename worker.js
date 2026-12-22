@@ -27,7 +27,7 @@
  *   GET    /api/me                  지금 로그인한 계정
  *   GET    /api/state               내 기록 불러오기  { data, rev, updatedAt }
  *   PUT    /api/state               내 기록 저장하기  { data, rev } — rev가 서버와 다르면 409 + 서버 기록
- *   DELETE /api/account             계정과 기록 모두 삭제
+ *   DELETE /api/account             계정과 기록 모두 삭제 (건의함에 쓴 글·댓글·하트까지)
  *
  * 캐릭터 조회(/api/character, /api/character/basic, /api/scheduler)는 구글 로그인한 사람만 쓸 수 있음
  *   단, 이름으로 찾기(/api/character)는 로그인 없이도 조금 됨 (손님 조회 — 처음 온 사람이 바로 써 볼 수 있게)
@@ -35,6 +35,7 @@
  *     손님 조회 1번 = 넥슨 호출 약 2번(이름→ocid→기본 정보). 사이트 전체 한도(RATE_SITE_DAY)에도 같이 셈
  *     최근에 찾은 이름은 12시간 동안 D1에 기억해 두고, 손님이 같은 이름을 찾으면 넥슨을 다시 안 부름 (workers.dev에선 Cache API가 저장을 안 해서)
  *     넘으면 429 GUEST — 사이트가 '로그인하면 계속 찾을 수 있어요' 안내를 띄움
+ *     추천용 전투력(/api/character/power)도 손님은 접속 주소마다 하루 RATE_GUEST_IP번
  *   남발 방지: 계정마다 1분 RATE_USER_MIN번 · 하루 RATE_USER_DAY번(넥슨을 실제로 부를 때만 셈), 접속 주소(IP)마다 1분 RATE_IP_MIN번(요청마다) (넘으면 429)
  *   기본값 60 · 3000 · 120 — 대시보드 변수로 바꿀 수 있음. /api/look(외형 그림)은 로그인 없이 되고 IP 제한만 (따로 1분 RATE_LOOK_MIN번, 기본 600)
  *   RATE_SITE_DAY를 넣으면 사이트 전체 하루 조회도 그 수에서 멈춤 (넥슨 개발 키 동안 450 추천). 하루는 한국 시간 자정에 바뀜
@@ -240,18 +241,22 @@ export default {
       if (url.pathname === '/api/character/power') {
         const ocid = url.searchParams.get('ocid');
         if (!ocid || !/^[0-9a-f]{16,64}$/i.test(ocid)) return fail(400, 'OPENAPI00003', 'ocid가 필요해요', cors);
+        if (me && me.guest) await hit(env.DB, 'pw:' + (await guestKey(req)).slice(4), 86400, guestIp(env), `로그인 없이 전투력 추천은 하루 ${guestIp(env)}번까지예요. 구글 로그인하면 계속 쓸 수 있어요`, 'GUEST', true); // 한 번에 넥슨을 8~22번 부름
         const statOf = st => { const f = (st && st.final_stat) || [], g = n => { const v = f.find(x => x.stat_name === n); return v ? +v.stat_value || 0 : 0; }; return { cp: Math.round(g('전투력')), drop: g('아이템 드롭률') }; };
         const kst = new Date(Date.now() + 9 * 3600e3);
+        // 넥슨 초당 한도(429)는 「기록 없음」이 아님 → 1.1초 쉬고 다시 (한 요청에 모두 6번까지). 그래도 안 되면 오류로 돌려줌 — 화면은 추천을 안 보여 주고 1시간 뒤 다시 물음 (12.22)
+        let again = 6;
+        const ask = async (path, q, ttl) => { for (;;) { try { return await nexon(env, ctx, path, q, ttl, charge); } catch (e) { if (!(e instanceof NexonError) || e.status !== 429 || again-- <= 0) throw e; await new Promise(r => setTimeout(r, 1100)); } } };
         const dayAt = async i => { // i일 전 (지난 날짜는 안 바뀌어서 7일 기억) · 없는 날(만들기 전 등)은 null
           const d = new Date(kst.getTime() - i * 864e5).toISOString().slice(0, 10);
-          try { return statOf(await nexon(env, ctx, 'character/stat', { ocid, date: d }, TTL.past, charge)); } catch (e) { if (!(e instanceof NexonError) || e.status >= 500) throw e; return null; }
+          try { return statOf(await ask('character/stat', { ocid, date: d }, TTL.past)); } catch (e) { if (!(e instanceof NexonError) || e.status >= 500 || e.status === 429) throw e; return null; }
         };
-        const now = statOf(await nexon(env, ctx, 'character/stat', { ocid }, TTL.basic, charge));
+        const now = statOf(await ask('character/stat', { ocid }, TTL.basic));
         const days = [now];
         for (let i = 1; i <= 6; i++) { const s = await dayAt(i); if (s) days.push(s); }
         let best = days.reduce((a, b) => (b.cp > a.cp ? b : a)), back = 0;
         if (best.drop >= 100) for (let i = 7; i <= 20; i++) { const s = await dayAt(i); if (s && s.cp > best.cp && s.drop <= best.drop - 60) { best = s; back = i; break; } }
-        const hx = await nexon(env, ctx, 'character/hexamatrix', { ocid }, TTL.basic, charge);
+        const hx = await ask('character/hexamatrix', { ocid }, TTL.basic);
         return json({ ocid, cp: best.cp, cpNow: now.cp, days: days.filter(x => x.cp > 0).length, back, hexa: hexaProg(hx), at: Date.now() }, 200, cors);
       }
 
@@ -533,7 +538,18 @@ async function account(req, env, url) {
   if (p === '/api/account' && m === 'DELETE') {
     await ensureShareSchema(env.DB); // 공유 링크를 한 번도 안 만든 서버면 표부터 (없는 표를 지우면 계정 삭제가 실패하니)
     await ensureStatSchema(env.DB); // 방문 통계 표도 같은 이유로 (계정이 쓴 날 기록 stat_acct를 같이 지우려고)
+    await ensureBoardSchema(env.DB); // 건의함 표도
+    const myP = 'SELECT id FROM board_posts WHERE uid = ?1', myC = `SELECT id FROM board_cmts WHERE uid = ?1 OR pid IN (${myP})`;
     await env.DB.batch([
+      // 건의함 (12.22): 내 글(딸린 댓글까지)·내 댓글·내 하트·내 신고. 남의 글의 하트 수·댓글 수도 맞춤
+      env.DB.prepare("UPDATE board_posts SET hearts = MAX(0, hearts - 1) WHERE id IN (SELECT id FROM board_hearts WHERE kind = 'p' AND uid = ?1)").bind(me.id),
+      env.DB.prepare("UPDATE board_cmts SET hearts = MAX(0, hearts - 1) WHERE id IN (SELECT id FROM board_hearts WHERE kind = 'c' AND uid = ?1)").bind(me.id),
+      env.DB.prepare('UPDATE board_posts SET cmts = MAX(0, cmts - (SELECT COUNT(*) FROM board_cmts AS c WHERE c.pid = board_posts.id AND c.uid = ?1)) WHERE id IN (SELECT pid FROM board_cmts WHERE uid = ?1)').bind(me.id),
+      env.DB.prepare(`DELETE FROM board_hearts WHERE uid = ?1 OR (kind = 'p' AND id IN (${myP})) OR (kind = 'c' AND id IN (${myC}))`).bind(me.id),
+      env.DB.prepare(`DELETE FROM board_reports WHERE who = ?2 OR (kind = 'p' AND id IN (${myP})) OR (kind = 'c' AND id IN (${myC}))`).bind(me.id, 'u:' + me.id),
+      env.DB.prepare(`DELETE FROM board_cmts WHERE uid = ?1 OR pid IN (${myP})`).bind(me.id),
+      env.DB.prepare('DELETE FROM board_posts WHERE uid = ?1').bind(me.id),
+      env.DB.prepare('DELETE FROM board_mute WHERE who = ?1').bind('u:' + me.id),
       env.DB.prepare('DELETE FROM share_links WHERE user_id = ?1').bind(me.id), // 그 계정의 공유 링크도 바로 지움
       env.DB.prepare('DELETE FROM stat_acct WHERE user_id = ?1').bind(me.id), // 방문 통계: 이 계정이 쓴 날 기록 (최근 35일)
       env.DB.prepare('DELETE FROM user_state WHERE user_id = ?1').bind(me.id),
@@ -1130,12 +1146,22 @@ async function beta(req, env, url, ctx) {
 // 금칙어를 쓰면 저장 안 하고 잠깐 쓰기 금지 (10분 → 1시간 → 1일). 신고가 3명 쌓이면 자동으로 가려지고 관리 화면에서 처리
 // 신고한 사람은 글쓴이에게 안 알려짐 (신고 표에는 해시만)
 // 열기: site_conf 'boardMode' — 'off' 닫음 · 'admin' 베타에서만 · 'all' 모두(처음 값 · v0.26 정식에서 엶)
-const BOARD_POST_DAY = 3, BOARD_CMT_SEC = 20, BOARD_HIDE_AT = 3, BOARD_GUEST_SEC = 60, BOARD_GUEST_DAY = 20; // 비회원 댓글: 1분에 1개 · 하루 20개 (12.17 사용자)
+const BOARD_POST_DAY = 3, BOARD_CMT_SEC = 20, BOARD_HIDE_AT = 3, BOARD_GUEST_SEC = 60, BOARD_GUEST_DAY = 20, BOARD_REP_DAYS = 30; // 비회원 댓글: 1분에 1개 · 하루 20개 (12.17 사용자)
 const BOARD_MON = ['주황버섯', '파란버섯', '초록버섯', '뿔버섯', '좀비버섯', '슬라임', '달팽이', '파란 달팽이', '빨간 달팽이', '스텀프', '다크 스텀프', '돼지', '리본돼지', '옥토퍼스', '이블아이', '와일드보어', '루팡', '페어리', '주니어 예티', '페페', '드레이크', '스톤골렘', '버블링', '주니어 네키', '크로코', '텍스', '쿨리 좀비', '머쉬맘', '핑크빈', '예티', '레이스', '샐리온'];
-const BOARD_BAD = ['씨발', '시발', 'ㅅㅂ', 'ㅆㅂ', '씨빨', '병신', 'ㅂㅅ', '븅신', '좆', 'ㅈ같', '개새', '새끼', '니애미', '느금', '엠창', '애미', '애비', '미친놈', '미친년', '닥쳐', '꺼져', '지랄', 'ㅈㄹ', '창녀', '걸레', '한남', '한녀', '틀딱', '장애인새', '자살해', '뒤져', '뒈져', '섹스', '야동', '보지', '자지'];
+// 금칙어: 띄어쓰기로 나눈 낱말마다 봄 (12.22 — 다 붙여서 보면 「사용자 지정」·「다시 발생」이 걸림). 한 글자씩 띄운 것(「시 발」)만 이어서 봄
+//  · BOARD_BAD = 낱말 어디에 들어 있어도 막음  · BOARD_BAD_RE = 평범한 말과 겹쳐서 앞뒤 낱말까지 맞을 때만 막음 (낱말 사이·처음·끝이 빈칸 하나인 글에 대고 봄)
+const BOARD_BAD = ['씨발', 'ㅅㅂ', 'ㅆㅂ', '씨빨', '병신', 'ㅂㅅ', '븅신', '좆', 'ㅈ같', '새끼', '니애미', '느금', '엠창', '미친놈', '미친년', '지랄', 'ㅈㄹ', '창녀', '걸레', '틀딱', '장애인새', '자살해', '뒈져', '섹스'];
+const BOARD_BAD_RE = [/ [야아와하개]{0,3}시발(?!점|역|차|택시)/, / 개새(야|꺄|들[아이은]?)? /, / 개색[기끼]/, / [니느]?애[미비](?!뉴)/, / (좀|다|걍|그냥)?꺼져라 /, /(^| ([야좀걍너넌니]{1,3}|그냥|당장|빨리|제발|닥치고)) (좀|걍|그냥)?꺼져(버려)? (?!있|버)/, /뒤져(라|버려)/, / 뒤져 $/, / 닥쳐라? /, / 한남[충들]? /, / 한녀(?!석)/, / 야동(?!작)/, /개보지|보지[년털빨]/, /개자지|자지[털빨]/];
 const BOARD_AD = /(https?:\/\/|www\.|open\.kakao|오픈\s*채팅|카톡\s*아이디|텔레\s*그램|t\.me\/|\.(com|net|kr|io|gg|xyz)\b)/i;
 const boardNorm = s => String(s).toLowerCase().replace(/[\s\d!-/:-@[-`{-~·ㆍ_]+/g, '');
-const boardBad = s => { const n = boardNorm(s); return BOARD_BAD.some(w => n.includes(w)) || BOARD_AD.test(String(s)); };
+const boardBad = s => { // 걸린 말(없으면 '')을 돌려줌
+  const T = []; let one = '';
+  for (const raw of [...String(s).split(/\s+/), '']) { if (/^[가-힣ㄱ-ㅎ]$/.test(raw)) { one += raw; continue; } if (one) T.push(one); one = ''; const w = boardNorm(raw); if (w) T.push(w); }
+  for (const w of T) { const b = BOARD_BAD.find(x => w.includes(x)); if (b) return b; }
+  const line = ` ${T.join(' ')} `;
+  for (const r of BOARD_BAD_RE) { const m = r.exec(line); if (m) return m[0].trim().slice(0, 12); }
+  const a = BOARD_AD.exec(String(s)); return a ? a[0].trim().slice(0, 40) : '';
+};
 let boardSchemaReady = false;
 async function ensureBoardSchema(db) {
   if (boardSchemaReady) return;
@@ -1164,11 +1190,12 @@ async function boardMuteCheck(db, who) {
   const m = await db.prepare('SELECT until FROM board_mute WHERE who = ?1').bind(who).first();
   if (m && m.until > Date.now()) { const w = Math.ceil((m.until - Date.now()) / 60000); throw new HttpError(429, 'MUTED', `쓰기가 잠깐 막혔어요. ${w >= 60 ? Math.ceil(w / 60) + '시간' : w + '분'} 뒤에 다시 써 주세요`); }
 }
-async function boardStrike(db, who) { // 금칙어: 10분 → 1시간 → 1일
+async function boardStrike(db, who, word) { // 금칙어: 처음 두 번은 어떤 말인지 알려 주기만 → 10분 → 1시간 → 1일
   const r = await db.prepare('INSERT INTO board_mute (who, n, until) VALUES (?1, 1, 0) ON CONFLICT(who) DO UPDATE SET n = n + 1 RETURNING n').bind(who).first();
-  const n = r ? r.n : 1, ms = n <= 1 ? 600000 : n === 2 ? 3600000 : 86400000;
+  const n = (r ? r.n : 1) - 2, ms = n <= 1 ? 600000 : n === 2 ? 3600000 : 86400000;
+  if (n < 1) throw new HttpError(400, 'BAD_WORD', `쓸 수 없는 말이 있어요: 「${word}」. 고쳐서 다시 올려 주세요`);
   await db.prepare('UPDATE board_mute SET until = ?2 WHERE who = ?1').bind(who, Date.now() + ms).run();
-  throw new HttpError(400, 'BAD_WORD', `쓸 수 없는 말이 있어요. ${n <= 1 ? '10분' : n === 2 ? '1시간' : '하루'} 동안 글·댓글을 쓸 수 없어요`);
+  throw new HttpError(400, 'BAD_WORD', `쓸 수 없는 말이 있어요: 「${word}」. ${n <= 1 ? '10분' : n === 2 ? '1시간' : '하루'} 동안 글·댓글을 쓸 수 없어요`);
 }
 async function turnstileOk(env, req, token) {
   if (!env.TURNSTILE_SECRET) return true; // 키를 아직 안 넣었으면 건너뜀
@@ -1197,6 +1224,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
     const roles = await boardConf(env.DB, 'boardRoles', {});
     const now = Date.now(), db = env.DB;
     if (op === 'list') {
+      if (Math.random() < 0.02) ctx.waitUntil(db.prepare("DELETE FROM board_reports WHERE who LIKE 'g:%' AND at < ?1").bind(now - BOARD_REP_DAYS * 864e5).run().catch(() => {})); // 손님 신고에 남는 접속 주소 해시는 30일만
       const sort = body.sort === 'new' ? 'new' : body.sort === 'done' ? 'done' : 'hot';
       const where = sort === 'done' ? "hidden = 0 AND status = 'done'" : 'hidden = 0';
       const order = sort === 'hot' ? '(hearts * 3 + cmts) DESC, at DESC' : 'at DESC';
@@ -1205,7 +1233,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
       let cs = [], hs = [];
       if (ids.length) {
         const q = ids.map((_, i) => '?' + (i + 1)).join(',');
-        cs = (await db.prepare(`SELECT * FROM board_cmts WHERE hidden = 0 AND pid IN (${q}) ORDER BY at ASC LIMIT 400`).bind(...ids).all()).results || [];
+        cs = (await db.prepare(`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY pid ORDER BY at DESC, id DESC) AS rn FROM board_cmts WHERE hidden = 0 AND pid IN (${q})) WHERE rn <= 30 ORDER BY at ASC, id ASC`).bind(...ids).all()).results || []; // 글마다 최근 30개 (모두 합쳐 400개로 자르면 새 댓글이 안 보였음)
         if (me) hs = (await db.prepare('SELECT kind, id FROM board_hearts WHERE uid = ?1').bind(me.id).all()).results || [];
       }
       const hset = new Set(hs.map(h => h.kind + h.id));
@@ -1215,7 +1243,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
       const ro = me ? boardRole(roles, me.id) : null;
       return json({
         posts: (ps || []).map(p => ({ ...boardOut(p, roles, me && me.id, p.who === who), hearted: hset.has('p' + p.id),
-          comments: cs.filter(c => c.pid === p.id).slice(-30).map(c => ({ ...boardOut(c, roles, me && me.id, c.who === who), hearted: hset.has('c' + c.id) })) })),
+          comments: cs.filter(c => c.pid === p.id).map(c => ({ ...boardOut(c, roles, me && me.id, c.who === who), hearted: hset.has('c' + c.id) })) })),
         total: (cnt && cnt.n) || 0, done: (cnt && cnt.d) || 0, left, max: BOARD_POST_DAY, cmtSec: me ? BOARD_CMT_SEC : BOARD_GUEST_SEC,
         me: { login: !!me, nm: ro && ro.n ? ro.n : myNm, role: ro ? ro.r : '' }, ts: me ? '' : (env.TURNSTILE_SITE || ''),
       }, 200, noStore());
@@ -1234,12 +1262,19 @@ async function boardApi(req, env, ctx, url, isBeta) {
     }
     if (op === 'report') {
       const reason = ['abuse', 'spam', 'privacy', 'etc'].includes(body.reason) ? body.reason : 'etc';
-      const row = await db.prepare(`SELECT who FROM ${tbl} WHERE id = ?1`).bind(id).first();
+      const row = await db.prepare(`SELECT who, uid FROM ${tbl} WHERE id = ?1`).bind(id).first();
       if (!row) throw new HttpError(404, 'NOT_FOUND', '이미 지워진 글이에요');
       if (row.who === who) throw new HttpError(400, 'SELF', '내 글은 신고할 수 없어요');
-      await hit(db, 'brp:' + who, 86400, 30, '오늘은 신고를 너무 많이 했어요', 'RATE', true);
-      const ins = await db.prepare('INSERT OR IGNORE INTO board_reports (kind, id, who, reason, at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(kind, id, who, reason, now).run();
-      if (ins.meta && ins.meta.changes) await db.prepare(`UPDATE ${tbl} SET reps = reps + 1, hidden = CASE WHEN reps + 1 >= ?2 AND hidden = 0 THEN 1 ELSE hidden END WHERE id = ?1`).bind(id, BOARD_HIDE_AT).run();
+      const rw = me ? who : 'g:' + (await guestKey(req)).slice(4); // 손님 신고는 접속 주소(해시)마다 한 번
+      await hit(db, 'brp:' + rw, 86400, 30, '오늘은 신고를 너무 많이 했어요', 'RATE', true);
+      const ins = await db.prepare('INSERT OR IGNORE INTO board_reports (kind, id, who, reason, at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(kind, id, rw, reason, now).run();
+      if (ins.meta && ins.meta.changes) {
+        await db.prepare(`UPDATE ${tbl} SET reps = reps + 1 WHERE id = ?1`).bind(id).run();
+        // 저절로 가리기: 3명 이상 + 그중 로그인한 사람이 1명 이상. 운영자 글·답변은 저절로 안 가림 (관리 화면에서만)
+        const c = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(who LIKE 'u:%'), 0) AS u FROM board_reports WHERE kind = ?1 AND id = ?2 AND done = 0").bind(kind, id).first();
+        const op1 = row.who === BOARD_OP || !!boardRole(roles, row.uid);
+        if (!op1 && c.n >= BOARD_HIDE_AT && c.u >= 1) await db.prepare(`UPDATE ${tbl} SET hidden = 1 WHERE id = ?1 AND hidden = 0`).bind(id).run();
+      }
       return json({ ok: true }, 200, noStore());
     }
     if (op === 'delete') {
@@ -1255,7 +1290,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
       if (!me) throw new HttpError(401, 'LOGIN', '글은 로그인하면 쓸 수 있어요');
       const title = boardTxt(body.title, 60).replace(/\n/g, ' '), text = boardTxt(body.body, 1000);
       if (title.length < 2) throw new HttpError(400, 'SHORT', '제목을 2자 이상 적어 주세요');
-      if (boardBad(title) || boardBad(text)) await boardStrike(db, who);
+      const bad = boardBad(title) || boardBad(text); if (bad) await boardStrike(db, who, bad);
       if (!ro) await hit(db, 'bp:' + me.id, 86400, BOARD_POST_DAY, `글은 하루 ${BOARD_POST_DAY}개까지 쓸 수 있어요. 내일 다시 써 주세요`, 'RATE', true);
       const r = await db.prepare('INSERT INTO board_posts (who, uid, nm, title, body, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING *').bind(who, me.id, nm, title, text, now).first();
       return json({ post: { ...boardOut(r, roles, me.id, true), hearted: false, comments: [] } }, 200, noStore());
@@ -1266,7 +1301,7 @@ async function boardApi(req, env, ctx, url, isBeta) {
     const p = await db.prepare('SELECT id FROM board_posts WHERE id = ?1 AND hidden = 0').bind(Math.floor(Number(body.pid)) || 0).first();
     if (!p) throw new HttpError(404, 'NOT_FOUND', '지워졌거나 가려진 글이에요');
     if (!me && !(await turnstileOk(env, req, body.ts))) throw new HttpError(403, 'CHECK', '사람인지 확인하지 못했어요. 다시 해 주세요');
-    if (boardBad(text)) await boardStrike(db, who);
+    const bad = boardBad(text); if (bad) await boardStrike(db, who, bad);
     const cs = me ? BOARD_CMT_SEC : BOARD_GUEST_SEC;
     if (!ro) await hit(db, 'bc:' + who, cs, 1, me ? `댓글은 ${cs}초에 하나씩 쓸 수 있어요` : '로그인 없이 쓰는 댓글은 1분에 하나씩 쓸 수 있어요', 'RATE');
     if (!me) await hit(db, 'bcg:' + (await guestKey(req)).slice(4), 86400, BOARD_GUEST_DAY, `로그인 없이 쓰는 댓글은 하루 ${BOARD_GUEST_DAY}개까지예요. 로그인하면 더 쓸 수 있어요`, 'RATE', true);

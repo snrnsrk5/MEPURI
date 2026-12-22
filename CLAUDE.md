@@ -20,7 +20,7 @@
 ## 구조
 | 경로 | 내용 |
 |---|---|
-| `public/index.html` | **정식** 사이트 (한 파일 앱, v0.26.1) — `node tools/build-live.mjs`로 베타에서 만듦, 직접 고치지 않기 |
+| `public/index.html` | **정식** 사이트 (한 파일 앱, v0.26.2) — `node tools/build-live.mjs`로 베타에서 만듦, 직접 고치지 않기 |
 | `beta/index.html` | **베타** (worker.js가 import해서 `/beta/`로 줌, 관리자 쿠키 있어야 들어감) |
 | `worker.js` | API 전부 (로그인·계정 저장·넥슨 조회·공유 링크·건의함·관리자) — 맨 위 주석에 주소 목록 |
 | `schema.sql` | D1 표 (Worker도 처음 쓸 때 CREATE TABLE IF NOT EXISTS) |
@@ -36,6 +36,7 @@
 
 ## 디자인 규칙
 - **메이플 웹 옥션 모양**을 따름 → `docs/ui-maple-auction.md`. 색·깃발·카드는 메푸리 것 유지, 다른 디자인 시스템(Astryx 등)은 구조만 참고.
+- **화면 뼈대와 부품**(왼쪽 판·칸·줄·버튼)은 → `docs/ui-grammar.md`. 새 화면도 여기 있는 부품으로 만들기.
 - **새 줄·칸은 보스 카드 규칙 그대로** (사용자: "UI 불일치가 싫다") → `docs/hunt.md`의 「UI 통일 규칙».
   - 줄 = `.bcard`(그림 틀 `.fr`) · 칩 = 난이도 칩 같은 알약(`.dk`) · 오른쪽 = [아이콘][아이콘][큰 버튼] 열 맞춤 · 칸 머리 버튼 = `.sec-all` 회색 테두리.
 - **삼성 인터넷 강제 다크 대응** → `docs/samsung-dark.md`. 새 CSS에 배경·글자색을 쓸 때 **같은 자리에 paint 변수도** 붙이기:
