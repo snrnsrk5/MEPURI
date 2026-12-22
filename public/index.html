@@ -274,6 +274,7 @@ input,select{font-family:inherit;font-size:13px;color:var(--input-fg);--pf-fg:va
 .b-name{display:flex;align-items:center;gap:4px;color:#fff;--pf-fg:#fff;font-size:16px;font-weight:700;line-height:18px}
 .world{padding:0 5px;border-radius:3px;background:rgba(255,255,255,.14);background-color:var(--pf-tc,rgba(255,255,255,.14));background-image:paint(mpt);--pf-t:rgba(255,255,255,.14);font-size:10px;font-weight:700;line-height:16px}
 .b-meta{display:flex;align-items:center;gap:6px;font-size:13px;color:#ADADAD;--pf-fg:#ADADAD;flex-wrap:wrap}
+.b-lost{color:#FF8A8A;--pf-fg:#FF8A8A}
 .b-meta i{width:1px;height:12px;background:rgba(255,255,255,.2);background-color:var(--pf-tc,rgba(255,255,255,.2));background-image:paint(mpt);--pf-t:rgba(255,255,255,.2)}
 .b-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:8px}
 .pill{display:flex;align-items:center;gap:8px;min-width:210px;min-height:28px;padding:0 10px;border-radius:999px;background:var(--pill-bg);background-image:paint(mp);--pf-c:var(--pill-bg)}
@@ -2670,6 +2671,53 @@ a.hm-band:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 .st-tbl{display:block;margin-top:2px;font-size:11.5px;line-height:16px;color:var(--muted);--pf-fg:var(--muted)}
 /* 900 이하 보스 현황: 출처·초기화·안내 글을 맨 아래로 (캐릭터 칸과 보스 목록 사이에 끼지 않게 — 수익 관리 .sr-mfoot과 같은 생각) */
 @media (max-width:900px){.st-page>.col-l{display:contents}.st-page>.col-l>*{align-self:stretch;min-width:0}.st-page>.col-l>.foot{order:2}.st-page>.col-l>.legal{order:3}}
+/* ===== 12.22 폰(900 이하) 기록 탭: 캐릭터 = 탭 밑에 붙은 가로 줄 (시안 1안 · 예전엔 세로 목록이라 첫 「클리어」가 화면 두 장 아래) =====
+   얼굴 + 주황 고리 = 피드 캐릭터 칸 부품(hmRing · .hmCh-av/-ci/-ck). 세로 목록(.clist)은 PC에서만 그림(statusView의 NARROW).
+   목록을 내리면 줄이 화면 위에 붙고(.stuck) 얼굴만 작아짐 — 바깥 높이(.cst)는 그대로라 아래 목록이 안 튐. 보스 편집 중 · 가로로 눕힌 폰에선 안 붙음 */
+.cst{display:none}
+@media (max-width:900px){
+  .page.st-page{gap:12px}
+  .cst{display:block;position:sticky;top:0;z-index:6;align-self:stretch;height:94px;margin:-16px -16px 0;pointer-events:none}
+  .cst-r{display:flex;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:9px 5px 7px;border-bottom:1px solid var(--nav-bd);background:var(--card);background-image:paint(mp);--pf-c:var(--card);pointer-events:auto}
+  .cst-r::-webkit-scrollbar{display:none}
+  .cst-c{position:relative;flex:0 0 auto;display:flex;flex-direction:column;align-items:center;min-width:clamp(54px,15.4%,66px);max-width:74px;padding:0 2px;color:var(--text);--pf-fg:var(--text);-webkit-touch-callout:none} /* 15.4% = 6칸 반 → 다음 캐릭터가 반쯤 걸쳐 보여서 옆으로 더 있는 걸 앎 */
+  .cst-c:focus-visible{outline-offset:-2px;border-radius:10px}
+  .cst-c .hmCh-av{width:44px;height:44px}.cst-c .hmCh-ci{width:36px;height:36px}.cst-c .hmCh-ci>:is(.ava,.sil-ava){width:36px;height:36px;--z:.56;--zf:.61}
+  .cst-c .hmRg .t{stroke:var(--card-bd)}.cst-c .hmRg .f{stroke:var(--accent)}
+  .cst-c img{-webkit-user-drag:none}
+  .cst-c b{max-width:100%;margin-top:3px;overflow:hidden;font-size:12px;font-weight:600;line-height:16px;text-overflow:ellipsis;white-space:nowrap}
+  .cst-c small{font-size:11px;line-height:14px;color:var(--muted);--pf-fg:var(--muted)}
+  .cst-c.on b{font-weight:800}.cst-c.on :is(b,small){color:var(--accent);--pf-fg:var(--accent)}
+  .cst-c.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-7px;height:2px;background:var(--accent);background-image:paint(mp);--pf-c:var(--accent);--pf-x:1}
+  .cst-c.done:not(.on) :is(.hmRg,.hmCh-ci){opacity:.45}.cst-c.done:not(.on) b{color:var(--muted);--pf-fg:var(--muted);font-weight:500} /* 다 잡은 캐릭터 = 잡은 보스 줄처럼 흐리게 */
+  .cst-c.add b{color:var(--sub);--pf-fg:var(--sub);font-weight:500}.cst-c .dash-c{width:36px;height:36px}
+  .cst-x{position:absolute;right:0;top:0;width:9px;height:9px;border-radius:50%;background:var(--danger);background-image:paint(mp);--pf-c:var(--danger);box-shadow:0 0 0 2px var(--card)} /* 넥슨 정보 없음 — 글은 맨 위 배너에 */
+  .cst.stuck .cst-r{padding:5px 5px 6px}
+  .stuck .cst-c .hmCh-av{width:34px;height:34px}.stuck .cst-c .hmCh-ci{width:27px;height:27px}.stuck .cst-c .hmCh-ci>:is(.ava,.sil-ava){width:27px;height:27px;--z:.42;--zf:.45}
+  .stuck .cst-c .hmCh-ck{width:13px;height:13px}.stuck .cst-c .hmCh-ck::after{left:4.2px;top:2.2px}.stuck .cst-c .dash-c{width:28px;height:28px}
+  .stuck .cst-c b{margin-top:1px;line-height:15px}.stuck .cst-c small{line-height:12px}.stuck .cst-c.on::after{bottom:-6px}
+  .st-page.ed-on>.cst{position:static}
+  html:has(.cst){scroll-padding-top:82px}
+  #toasts{transition:top .2s}body:has(#view .cst.stuck) #toasts{top:84px} /* 알림이 붙은 줄을 가리지 않게 그 아래로 */
+  .st-page>.col-r{gap:6px}.st-page>.col-r:not(.bs-edit){padding-top:0}
+  /* 「보스 편집」과 가격 안내는 보스 목록 아래 */
+  .st-page>.col-l>.panel.sp{order:1;margin-top:4px}
+  .st-page .inner>.ed-pin{order:-1;padding-bottom:0}.st-page .ed-pin>.ed-blk{border-top:0}
+  .st-page .col-l .fbody>.fsec{padding:0 4px 10px}
+  /* 사냥 기록이 없는 날은 머리만 (점 탭 「사냥」을 눌렀을 땐 안내 칸도 보임) */
+  .sec.fold.h-none{margin-bottom:0;cursor:default;pointer-events:none}.h-none .h-adds{pointer-events:auto}.h-none .fold-i{visibility:hidden}
+  .h-none+.h-e0{display:none}.h-none+.h-e0+.sec.fold,.h-none+.sec.fold{margin-top:6px}
+}
+@media (max-width:900px) and (max-height:480px){.cst{position:static}}
+.vo-s{display:none}
+@media (max-width:560px){ /* 거르기 한 줄 (예전엔 세 줄) */
+  .st-page .bar{flex-wrap:nowrap;gap:8px;min-height:30px}
+  .st-page .dots{flex:1;min-width:0;flex-wrap:nowrap;gap:13px;margin-left:-3px;padding:4px 0 4px 3px;overflow-x:auto;scrollbar-width:none}.st-page .dots::-webkit-scrollbar{display:none}
+  .st-page .dot{flex:none;font-size:13px}.st-page .dot::before{margin-right:5px}.st-page .dot .num{margin-left:3px}
+  .st-page .vo-btn{gap:4px;padding:0 2px 0 6px;white-space:nowrap}.st-page .vo-w{flex:none}
+  .vo-l{display:none}.vo-s{display:inline}
+}
+@media (max-width:380px){.st-page .bar{gap:4px}.st-page .dots{gap:8px}.st-page .dot::before{margin-right:4px}}
 /* 소식 · 인기 건의 (v4 그대로) */
 .hm-more{display:flex;flex-direction:column}
 .mini.fE,.mini.fN,.mini.fB{display:inline-grid;place-items:start center;padding-top:3px}
@@ -7442,7 +7490,7 @@ const DK={easy:'EASY',normal:'NORMAL',hard:'HARD',chaos:'CHAOS',extreme:'EXTREME
 const DKO={easy:'이지',normal:'노멀',hard:'하드',chaos:'카오스',extreme:'익스트림'};
 const DORDER=['easy','normal','hard','chaos','extreme'];
 const TKO={D:'일간',W:'주간',M:'월간'};
-const SORTS={set:'설정한 순서',hi:'높은 가격순',lo:'낮은 가격순',lv:'입장 레벨순'};
+const SORTS={set:'설정한 순서',hi:'높은 가격순',lo:'낮은 가격순',lv:'입장 레벨순'},SORTS_S={set:'순서',hi:'비싼 순',lo:'싼 순',lv:'레벨 순'}; // _S = 폰 (거르기 한 줄)
 // 입장 레벨 (보스별, 난이도마다 다르면 난이도별). 벨로나·찬란한 흉성·유피테르는 확인 필요
 const BOSS_LV={arkarium:140,pinkbean:170,zakum:{easy:50,normal:50,chaos:90},magnus:{easy:115,normal:155,hard:175},papulatus:{easy:115,normal:125,chaos:190},
   pierre:{normal:125,chaos:180},vonbon:{normal:125,chaos:180},queen:{normal:125,chaos:180},bellum:{normal:125,chaos:180},
@@ -7825,7 +7873,7 @@ function sample(){
 }
 /* ---------- state ---------- */
 const KEY='mepuri-test-v1';
-const NEWS={"v":"0.26.2","d":"2026-12-22","l":["챌린저스 캐릭터에서 지난 날짜를 열면 나던 오류를 고쳤어요","밝은 테마에서 잡은 날짜가 잘 보여요","클리어를 취소해도 6초 안에 되돌릴 수 있어요","폰에서 뒤로 가기를 누르면 열린 창만 닫혀요","노트북에서 캐릭터가 더 많이 보이고, 물욕템 창이 안 잘려요","건의함에서 평범한 말이 막히던 문제를 고쳤어요","계정을 삭제하면 건의함에 쓴 글도 같이 지워져요"],"prev":[{"v":"0.26.1","d":"2026-12-21","l":["물욕 기록 창에 예전에 꺼 둔 템도 다시 보여요","건의함에 운영자 답변이 달려요","맨 아래 「초기화」 버튼을 뺐어요 (설정 › 내 데이터에 있어요)","건의 탭에서 새로고침하면 예시 글이 보이던 문제를 고쳤어요","피드 소식에서 지난 업데이트도 볼 수 있어요"]},{"v":"0.26.0","d":"2026-12-17","l":["새 「피드」 탭에서 이번 주 남은 보스·진행 중인 메이플 이벤트·썬데이 메이플을 한눈에 봐요","「보스 현황」이 「기록」이 됐고, 보스 편집도 기록 탭 안에서 해요","프리셋·전투력 추천·다른 캐릭터 목록 가져오기로 주간 보스를 한 번에 넣어요","인벤토리 캡처를 붙여 넣으면 메소·솔 에르다 조각을 읽어 사냥 수익을 적어요","수익 통계에서 결정·물욕·사냥을 골라서 볼 수 있어요","챌린저스 시즌 5 힐데를 기록할 수 있어요","「건의」 탭에서 바라는 점을 남기고 공감할 수 있어요","2026 메푸리 결산이 열렸어요"]},{"v":"0.25.4","d":"2026-11-02","l":["지난 주·달을 볼 때 일간·월간 보스가 없어도 그 칸을 눌러 채울 수 있어요"]}]};
+const NEWS={"v":"0.26.2","d":"2026-12-22","l":["폰 「기록」 화면에서 캐릭터를 가로 줄로 고르고, 보스 목록이 바로 보여요","챌린저스 캐릭터에서 지난 날짜를 열면 나던 오류를 고쳤어요","밝은 테마에서 잡은 날짜가 잘 보여요","클리어를 취소해도 6초 안에 되돌릴 수 있어요","폰에서 뒤로 가기를 누르면 열린 창만 닫혀요","노트북에서 캐릭터가 더 많이 보이고, 물욕템 창이 안 잘려요","건의함에서 평범한 말이 막히던 문제를 고쳤어요","계정을 삭제하면 건의함에 쓴 글도 같이 지워져요"],"prev":[{"v":"0.26.1","d":"2026-12-21","l":["물욕 기록 창에 예전에 꺼 둔 템도 다시 보여요","건의함에 운영자 답변이 달려요","맨 아래 「초기화」 버튼을 뺐어요 (설정 › 내 데이터에 있어요)","건의 탭에서 새로고침하면 예시 글이 보이던 문제를 고쳤어요","피드 소식에서 지난 업데이트도 볼 수 있어요"]},{"v":"0.26.0","d":"2026-12-17","l":["새 「피드」 탭에서 이번 주 남은 보스·진행 중인 메이플 이벤트·썬데이 메이플을 한눈에 봐요","「보스 현황」이 「기록」이 됐고, 보스 편집도 기록 탭 안에서 해요","프리셋·전투력 추천·다른 캐릭터 목록 가져오기로 주간 보스를 한 번에 넣어요","인벤토리 캡처를 붙여 넣으면 메소·솔 에르다 조각을 읽어 사냥 수익을 적어요","수익 통계에서 결정·물욕·사냥을 골라서 볼 수 있어요","챌린저스 시즌 5 힐데를 기록할 수 있어요","「건의」 탭에서 바라는 점을 남기고 공감할 수 있어요","2026 메푸리 결산이 열렸어요"]},{"v":"0.25.4","d":"2026-11-02","l":["지난 주·달을 볼 때 일간·월간 보스가 없어도 그 칸을 눌러 채울 수 있어요"]}]};
 const HAD_DATA=(()=>{try{return !!BLS.getItem(KEY)}catch(e){return false}})(); // 이 기기에 전에 쓰던 기록이 있었나 (패치 노트는 쓰던 사람에게만)
 const BETA_FRESH=BETA&&!HAD_DATA&&(()=>{try{return !!BLS.raw.getItem(KEY)}catch(e){return false}})(); // 베타: 베타 칸은 비었고 이 기기에 정식 기록은 있음
 let BETA_NOSAVE=false; // 베타: 이 기기 저장 공간(정식과 같이 씀)이 빠듯하면 베타 기록을 비우고 이번엔 저장 안 함 → 정식 기록이 저장될 자리를 남김
@@ -8302,7 +8350,7 @@ function renderBanner(){
       <div class="b-ava">${CH_GLOW}${cimg(c)?`<img src="${esc(c.img)}" alt="${esc(nm(c))}"${lkc(c)?` class="${lkc(c)}"`:''}${idl(c)}>`:jillImg(c,'',`<span class="sil">${sil(60)}</span>`)}</div>
       <div class="b-info" style="position:relative">
         <button class="name-btn" id="name-btn" type="button" aria-haspopup="menu" aria-expanded="${ui.menu}"><span class="b-name">${c.world?wicon(c.world):''}<span class="b-nm">${nmH(c)}</span>${chalTag(c)}</span>${I.caret('#fff',9)}</button>
-        <div class="b-meta">${cinfo(c)?`<span>Lv.${esc(lvS(c))}</span><i></i><span>${esc(c.job||'직업 미확인')}</span><i class="m2"></i>`:''}<span class="m3">남은 주간 보스 ${k.W.all-k.W.done} · 남은 결정 ${(meso(k.left)||'0').replace(/ /g,'\u00a0')}</span></div>
+        <div class="b-meta">${cinfo(c)?`<span>Lv.${esc(lvS(c))}</span><i></i><span>${esc(c.job||'직업 미확인')}</span>${c.lost&&NARROW()?'<i></i><span class="b-lost">넥슨 정보 없음</span>':''}<i class="m2"></i>`:''}<span class="m3">남은 주간 보스 ${k.W.all-k.W.done} · 남은 결정 ${(meso(k.left)||'0').replace(/ /g,'\u00a0')}</span></div>
         ${ui.menu?`<div class="menu" role="menu" style="top:28px;left:0">${vis().map(x=>`<button type="button" role="menuitem" data-sel="${x.id}">${ava(x)}${esc(nm(x))}${x.id===c.id?`<span style="margin-left:auto;color:var(--accent)">${I.check(12,'currentColor')}</span>`:''}</button>`).join('')}<div class="sep"></div><button type="button" role="menuitem" data-add>${I.plus()} 캐릭터 추가</button></div>`:''}
       </div>
     </div>
@@ -8332,6 +8380,22 @@ function renderTabs(){
 }
 
 /* ---------- status view ---------- */
+/* 12.22 폰(900 이하) 캐릭터 줄 — 누르면 고르기 · 꾹 눌러 옆으로 끌면 순서 바꾸기 · 맨 끝은 추가. 그림은 loading=lazy를 뺌(「클리어」를 누를 때마다 다시 그려도 얼굴이 안 깜빡이게) */
+function charStrip(){const id=cur().id;
+  return `<div class="cst"><div class="cst-r" role="group" aria-label="캐릭터 고르기">${vis().map(c=>{const W=charStats(c).W,p=W.all?W.done/W.all*100:0,on=c.id===id,n=esc(nm(c));
+    return `<button type="button" class="cst-c${on?' on':''}${p>=100?' done':''}" data-sel="${c.id}" data-dsid="${c.id}" aria-pressed="${on}" aria-label="${n} · ${W.all?`주간 보스 ${W.all}개 중 ${W.done}개 클리어`:'주간 보스 없음'}${c.lost?' · 넥슨 정보 없음':''}"><span class="hmCh-av">${hmRing(p)}<span class="hmCh-ci">${ava(c).replace(' loading="lazy"','')}</span>${p>=100?'<i class="hmCh-ck"></i>':''}${c.lost?'<i class="cst-x"></i>':''}</span><b>${n}</b><small class="num">${W.all?`${W.done}/${W.all}`:'—'}</small></button>`}).join('')}<button type="button" class="cst-c add" data-add aria-label="캐릭터 추가"><span class="hmCh-av"><span class="dash-c">${I.plus()}</span></span><b>추가</b><small>&nbsp;</small></button></div></div>`}
+let CST_ID=null,CST_TO=null,CST_RAF=0,ST_NW=null;
+// 줄이 화면 위에 붙어 있나 → 얼굴 작게
+function cstStuck(){const s=document.querySelector('#view .cst');if(s)s.classList.toggle('stuck',!ui.bsEdit&&scrollY>0&&s.getBoundingClientRect().top<=.5&&getComputedStyle(s).position==='sticky')}
+addEventListener('scroll',()=>{if(!CST_RAF)CST_RAF=requestAnimationFrame(()=>{CST_RAF=0;cstStuck()})},{passive:true});
+// 위에 붙은 줄이 가리는 높이 (안 붙는 화면이면 0)
+function cstH(){const s=document.querySelector('#view .cst');if(!s||getComputedStyle(s).position!=='sticky')return 0;cstStuck();return s.firstElementChild.getBoundingClientRect().height}
+// 다시 그린 뒤: 옆으로 밀어 둔 자리 그대로 · 고른 캐릭터가 바뀌었으면 가운데로
+function cstFix(){const r=document.querySelector('#view .cst-r');if(!r){CST_ID=null;return}
+  const id=cur().id,o=r.querySelector('.on');if(SCR.cst!=null)r.scrollLeft=SCR.cst;
+  if(o&&CST_ID!==id){const x=Math.max(0,o.offsetLeft-(r.clientWidth-o.offsetWidth)/2);if(CST_ID===null||matchMedia('(prefers-reduced-motion: reduce)').matches)r.scrollLeft=x;else{r.scrollTo({left:x,behavior:'smooth'});CST_TO={x,at:Date.now()}}}
+  CST_ID=id;cstStuck()}
+addEventListener('resize',()=>{if(st&&st.tab==='status'&&ST_NW!==null&&NARROW()!==ST_NW)render()}); // 폰 ↔ PC 폭이 바뀌면(태블릿 눕히기) 세로 목록 ↔ 가로 줄
 function charList(){
   return `<div class="clist" data-scroll="clist">${vis().map(c=>{const k=charStats(c);return `<button class="crow${c.id===cur().id?' on':''}" type="button" data-sel="${c.id}" data-dsid="${c.id}">${ava(c)}<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span class="nm">${nmH(c)}${c.lost?'<small class="c-lost" title="넥슨에서 이 캐릭터를 못 찾았어요. 이름이 바뀌었으면 캐릭터 추가에서 새 이름으로 찾으면 이어져요">넥슨 정보 없음</small>':''}</span>${cinfo(c)?`<span class="sb">Lv.${esc(lvS(c))} | ${esc(c.job||'직업 미확인')}</span>`:''}</span><span class="cnt num">${k.W.done}/${k.W.all}</span></button>`}).join('')}
     <button class="add-row" type="button" data-add><span class="dash-c">${I.plus()}</span>캐릭터 이름으로 추가</button></div>`;
@@ -8707,7 +8771,7 @@ function hEmpty(c){const l=hList(c).filter(h=>h.d!==TODAY&&!hPend(h)).sort((a,b)
       <div class="bline"><span class="bsub h-e0pc">캡처를 Ctrl+V 하거나 여기로 끌어다 놓으면 바로 기록돼요</span><span class="bsub h-e0mo">위 버튼으로 캡처를 넣어 주세요</span>${l?`<span class="bsub h-e0l">최근 사냥 ${esc(hDLab(l.d))} · ${g<0?'−':'+'}${mesoH(Math.abs(g))}</span>`:''}</div></div></div>`}
 function huntSec(c,only){if(!c)return '';const list=hDay(c,TODAY),fk='sH',fo=isFold(fk),n=list.length;
   const done=list.filter(h=>!hPend(h)),sum=done.reduce((a,h)=>a+hGain(h),0);
-  const head=`<div class="sec fold${fo?' folded':''}"${foldA(fk)}>${hMini()}<span class="sec-t">${H_NM}</span><span class="c num">${n?`<b>${n}</b>건${done.length?` · ${sum<0?'−':'+'}${mesoH(Math.abs(sum))}`:''}`:'<b>0</b>건'}</span>
+  const head=`<div class="sec fold${fo?' folded':''}${!n&&!only?' h-none':''}"${foldA(fk)}>${hMini()}<span class="sec-t">${H_NM}</span><span class="c num">${n?`<b>${n}</b>건${done.length?` · ${sum<0?'−':'+'}${mesoH(Math.abs(sum))}`:''}`:'<b>0</b>건'}</span>
     <span class="h-adds"><button class="sec-all h-sa" type="button" data-hadd="h" title="캡처를 Ctrl+V 해도 기록돼요"><span class="sa-i">${HPLUS}</span><span>사냥 기록</span></button>${BETA?`<button class="sec-all h-sa h-sa-off" type="button" disabled title="곧 열려요"><span class="sa-i">${HPLUS}</span><span>채집 기록</span><small>준비 중</small></button>`:''}</span>${foldI(fk)}</div>`;
   if(fo)return head;
   if(!n)return head+hEmpty(c);
@@ -9083,7 +9147,7 @@ function edAddRow(c,t,list){const N=SLOTN[t],n=t==='W'?capW(list).length:list.le
   const on=ui.cfg==='+'+t;
   return `<div class="ed-addw"><button type="button" class="bcard brw ed-add" data-edadd="${t}" aria-haspopup="dialog" aria-expanded="${on}"><span class="ed-ph">${I.plus(16)}</span><span class="bmid"><span class="bname">${N?`${n+1}번째 칸`:`${TKO[t]} 보스`}</span><span class="bsub">${N?(n?`비어 있어요 · ${N-n}칸 남음`:'비어 있어요'):'잡는 일간 보스를 더 넣어요'}</span></span><span class="bright"><span class="btn out">${TKO[t]} 추가하기</span></span></button>${on?cfgAddPop(c,t):''}</div>`} /* 12.15 9차: 칸마다 같은 「추가하기」라 헤맴 → 종류를 붙임 */
 // 12.15 9차: 편집을 끝내면 목록 맨 위로 (위쪽 보스의 클리어를 찾으려고 다시 올리던 것) — PC는 목록 칸, 폰은 페이지를 목록 머리까지
-function edTop(){const sc=document.querySelector('#view .col-r .rscroll');if(sc&&sc.scrollHeight>sc.clientHeight+1&&/auto|scroll/.test(getComputedStyle(sc).overflowY)){sc.scrollTop=0;return}const h=document.querySelector('#view .col-r');if(h){const r=h.getBoundingClientRect();if(r.top<0)window.scrollBy(0,r.top-8)}}
+function edTop(){const sc=document.querySelector('#view .col-r .rscroll');if(sc&&sc.scrollHeight>sc.clientHeight+1&&/auto|scroll/.test(getComputedStyle(sc).overflowY)){sc.scrollTop=0;return}const h=document.querySelector('#view .col-r');if(h){const r=h.getBoundingClientRect(),s=cstH();if(r.top<s)window.scrollBy(0,r.top-s-(ui.bsEdit?20:8))}} // s = 폰에서 위에 붙은 캐릭터 줄
 function edSlots(c){const L=live(c),W=capW(L.filter(x=>tOf(x)==='W')),n=W.length,sum=W.reduce((a,x)=>a+(myPrice(x)||0),0),N=SLOTN.W||12;
   return `<div class="ed-ss"><div class="g"><div class="t">주간 슬롯 <b class="num"><em>${n}</em> / ${N}</b><small>일간 ${L.filter(x=>tOf(x)==='D').length} · 월간 ${L.filter(x=>tOf(x)==='M').length} · 한 주 결정 ${mesoH(sum)}</small></div><div class="bar8"><i style="width:${Math.min(100,n/N*100)}%"></i></div></div><div class="bt">${ppBtn('slots','btn out','프리셋 불러오기')}<button class="btn pri" type="button" data-edadd>+ 보스 추가</button></div></div>`}
 /* 12.14 주간 보스 한 번에 고르기 — 가상 사용자 시범(9명 × 3달)에서 9명 중 8명이 첫날 주간 보스 12개를 못 넣고 떠남 (칸마다 추가하기 → 보스 선택 → 메뉴 → 넣기)
@@ -9250,7 +9314,7 @@ function edRemove(id){const c=cur(),x=live(c).find(y=>y.boss===id);if(!x)return;
 // 편집 창 열기 (원래 보스 설정 폼을 창으로)
 function edOpen(fn){ui.dd=false;ui.bdd=null;ui.pop=null;ui.cfg=null;ui.fsheet=false;ui.edrm=null;ui.edPick=null;ui.bsSync=null;set(()=>{st.tab='settings';fn&&fn()})} // 12.13 (W4): 열 때마다 보던 주 기준으로 적용 기간을 다시 맞춤
 function statusView(){
-  const c=cur(),k=charStats(c);
+  const c=cur(),k=charStats(c),nar=ST_NW=NARROW();
   const f=ui.bsEdit&&st.filter==='H'?'all':st.filter; // 보스 편집 중엔 사냥 칸 없음
   const L=live(c);
   const sec=t=>{let list=L.filter(s=>tOf(s)===t);const PV=t==='W'?ppPv(c):null,PR=PV&&ppRows(c,PV,list);if(PR)return `<div class="sec fold" data-ppsec>${mini(t)}<span class="sec-t">${TKO[t]} 보스</span><span class="c num"><b>${PR.n}</b> / ${SLOTN.W}<small>칸</small></span><span class="sec-pv">미리 보기</span></div>`+PR.h+(t==='W'?seasonRow(c):'');
@@ -9266,17 +9330,17 @@ function statusView(){
   const counts={all:L.length,D:k.D.all,W:k.W.all,M:k.M.all,H:hDay(c,TODAY).length};
   const hideT=st.hideT||{};
   const body0=(onbStrip(c,f)||(ui.bsEdit?edStrip(c):bulkStrip(c,f,L)||dmStrip(c,f,L)))+(f==='H'?huntSec(c,1):(f==='all'&&!ui.bsEdit?huntSec(c,0):'')+(f==='all'?['D','W','M'].filter(t=>!hideT[t]):[f]).map(sec).join('')),body=(body0||ui.bsEdit)?`<div class="bc-list">${body0}</div>`:'';
-  return `<div class="page st-page">
+  return `<div class="page st-page${ui.bsEdit?' ed-on':''}">${nar?charStrip():''}
     <aside class="col-l">
       ${dateBar()}
       <div class="panel sp"><div class="inner"><div class="fbody" data-scroll="st-left">
-        <div class="fsec"><div class="fhead">캐릭터<span style="font-size:12px;color:var(--muted)">주간 클리어</span></div>${charList()}<small class="st-tbl">결정 가격 · 일간·주간 ${tblLabel(TODAY,'W')} · 월간 ${tblLabel(TODAY,'M')} 표 기준</small></div>
+        <div class="fsec">${nar?'':`<div class="fhead">캐릭터<span style="font-size:12px;color:var(--muted)">주간 클리어</span></div>${charList()}`}<small class="st-tbl">결정 가격 · 일간·주간 ${tblLabel(TODAY,'W')} · 월간 ${tblLabel(TODAY,'M')} 표 기준</small></div>
       </div>${(b=>b?`<div class="ed-pin">${b}</div>`:'')(edBlock(c))}</div></div>
       <div class="foot"><span>Data based on NEXON Open API${pbCredit()}${SAME_API?' · <a class="linkish" href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>':''}</span></div>${LEGAL}
     </aside>
     <section class="col-r${ui.bsEdit?' bs-edit':''}">${ui.bsEdit?`<span class="bs-etag">보스 편집 중 · ${nmH(c)}</span>`:''}${saveStrip()}
       <div class="bar"><div class="dots" role="tablist">${[['all','전체'],['D','일간'],['W','주간'],['M','월간'],...(ui.bsEdit?[]:[['H',H_NM]])].map(([v,l])=>`<button class="dot${f===v?' on':''}${counts[v]?'':' zero'}" type="button" role="tab" aria-selected="${f===v}"${counts[v]||f===v||v==='H'||(!VIEW_OFF&&!ui.bsEdit&&(v==='D'||v==='M'))||(VIEW_OFF&&v!=='all'&&(fillBar(c,v)||addBar(c,v)))?'':' disabled'} data-filter="${v}">${l} <span class="num">${counts[v]}</span></button>`).join('')}</div>
-        <div class="bar-r vo-w"><button class="vo-btn" type="button" id="vo-btn" aria-haspopup="menu" aria-expanded="${!!ui.vo}">${SORTS[st.sort||'set']}${(st.hide||Object.values(st.hideT||{}).some(Boolean))?'<i class="vo-dot"></i>':''}${I.caret('var(--sub)',9)}</button>
+        <div class="bar-r vo-w"><button class="vo-btn" type="button" id="vo-btn" aria-haspopup="menu" aria-expanded="${!!ui.vo}"><span class="vo-l">${SORTS[st.sort||'set']}</span><span class="vo-s">${SORTS_S[st.sort||'set']}</span>${(st.hide||Object.values(st.hideT||{}).some(Boolean))?'<i class="vo-dot"></i>':''}${I.caret('var(--sub)',9)}</button>
           ${ui.vo?`<div class="vo-menu" role="menu">
             ${Object.entries(SORTS).map(([k,l])=>`<button type="button" role="menuitemradio" aria-checked="${(st.sort||'set')===k}" class="${(st.sort||'set')===k?'on':''}" data-vsort="${k}">${l}</button>`).join('')}
             ${c&&!ui.bsEdit?`<div class="sep"></div><button type="button" role="menuitem" data-vorder class="vo-ord">${ED_GRIP}보스 순서 바꾸기</button>`:''}
@@ -9512,11 +9576,11 @@ function bindDateBar(v,bs){
 function bindStatus(){
   const v=document.getElementById('view');
   if(typeof bindRcStrip==='function')bindRcStrip(v); // 결산 한 줄 띠
-  v.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{ui.pop=null;set(()=>{st.sel=b.dataset.sel;st.form.targets=[st.sel]})});
-  dragSort(v.querySelector('.clist'),'.crow',ids=>{set(()=>reorderChars(ids));toast('캐릭터 순서를 바꿨어요')}); // 캐릭터를 꾹 눌러 끌면 순서 바꾸기
+  v.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{const go=b.closest('.cst')&&b.dataset.sel!==cur().id;ui.pop=null;set(()=>{st.sel=b.dataset.sel;st.form.targets=[st.sel]});if(go)edTop()}); // 12.22 폰: 목록을 내린 채 다른 캐릭터를 누르면 그 캐릭터 목록 맨 위부터
+  {const r=v.querySelector('.cst-r');dragSort(r||v.querySelector('.clist'),r?'.cst-c[data-dsid]':'.crow',ids=>{set(()=>reorderChars(ids));toast('캐릭터 순서를 바꿨어요')},r?{x:1}:null)} // 캐릭터를 꾹 눌러 끌면 순서 바꾸기
   v.querySelectorAll('[data-add]').forEach(b=>b.onclick=openAdd);
   bindDateBar(v);
-  v.querySelectorAll('[data-bsedit]').forEach(b=>b.onclick=()=>{const off=ui.bsEdit;ui.bsEdit=!ui.bsEdit;ui.edPick=null;ui.pop=null;ui.cfg=null;render();if(off)edTop()});
+  v.querySelectorAll('[data-bsedit]').forEach(b=>b.onclick=()=>{const off=ui.bsEdit;ui.bsEdit=!ui.bsEdit;ui.edPick=null;ui.pop=null;ui.cfg=null;render();if(off||NARROW())edTop()});
   v.querySelectorAll('[data-bulk]').forEach(b=>b.onclick=e=>{e.stopPropagation();ppOpen(b.dataset.bulk||'left')}); // 12.14 프리셋 불러오기 팝업
   v.querySelectorAll('[data-ppx]').forEach(b=>b.onclick=e=>{e.stopPropagation();ui.ppop=null;render()});
   v.querySelectorAll('[data-ppsrc2]').forEach(b=>b.onclick=e=>{e.stopPropagation();if(!ui.ppop)return;ui.ppop.src=b.dataset.ppsrc2;ui.ppop.more=false;ui.ppop._rv=0;render()});
@@ -9964,7 +10028,6 @@ function bindSettings(){
   v.querySelectorAll('[data-bsx]').forEach(b=>b.onclick=()=>{ui.rm=null;set(()=>{st.tab='status'})});
   {const bg=v.querySelector('[data-bsbg]');if(bg)bg.onclick=e=>{if(e.target===bg){ui.rm=null;set(()=>{st.tab='status'})}}}
   queueMicrotask(()=>v.querySelectorAll('.bsov [data-rmok]').forEach(b=>{const o=b.onclick;if(!o)return;b.onclick=e=>{const c0=cur(),b0=c0&&JSON.stringify(c0.slots);o(e);if(st.tab==='settings'&&!ui.modal&&c0&&JSON.stringify(c0.slots)!==b0){st.tab='status';render()}}})); // 12.12 빼면 창 닫고 기록으로
-  if(!window.__bsEsc){window.__bsEsc=1;document.addEventListener('keydown',e=>{if(e.key==='Escape'&&st.tab==='settings'&&!ui.modal&&!ui.dd){ui.rm=null;st.tab='status';render()}})}
   v.querySelectorAll('[data-stab]').forEach(b=>b.onclick=()=>{ui.dd=false;ui.bdd=null;set(()=>{st.stab=b.dataset.stab})});
   liveSearch('q',v=>{st.q=v});
   v.querySelectorAll('[data-qpick]').forEach(x=>x.onclick=()=>qPick(x.dataset.qpick,x.dataset.qdiff?x.dataset.qdiff.split(','):null,!!x.dataset.qforce));
@@ -10144,12 +10207,12 @@ function bindSettings(){
 /* ---------- 꾹 눌러서 순서 바꾸기 (캐릭터 목록·편집 창) ----------
    터치·펜: 0.5초 꾹 누른 뒤 끌기 (그 전에 10px 넘게 움직이면 그냥 스크롤) / 마우스: 누른 채 6px 넘게 끌면 바로
    끄는 동안 다른 칸은 자리를 비켜 주고(FLIP), 놓으면 done(새 id 순서) — 그냥 누른 건 원래 클릭 그대로 */
-function dragSort(box,sel,done,o){ // o(12.14 · 보스 편집): scroll = 스크롤하는 칸(기본 box) · over(px,py,el) = 끄는 중 · drop(px,py,el) = 놓을 때 true면 순서 대신 그 일을 함
+function dragSort(box,sel,done,o){ // o(12.14 · 보스 편집): scroll = 스크롤하는 칸(기본 box) · over(px,py,el) = 끄는 중 · drop(px,py,el) = 놓을 때 true면 순서 대신 그 일을 함 · x(12.22 · 폰 캐릭터 줄) = 옆으로만
   o=o||{};const K='_ds'+sel;if(!box||box[K])return;box[K]=1;let d=null;
   const items=()=>[...box.querySelectorAll(sel)];
   const lay=el=>{const b=box.getBoundingClientRect();return {l:b.left+box.clientLeft+el.offsetLeft-box.scrollLeft,t:b.top+box.clientTop+el.offsetTop-box.scrollTop,w:el.offsetWidth,h:el.offsetHeight}}; // 옮기는 중(transform)과 상관없는 제자리
-  const place=()=>{const L=lay(d.el);d.el.style.transform=`translate(${d.x0+d.px-d.sx-L.l}px,${d.y0+d.py-d.sy-L.t}px)`};
-  const hit=()=>{for(const s of items()){if(s===d.el)continue;const L=lay(s);if(d.px>=L.l&&d.px<=L.l+L.w&&d.py>=L.t&&d.py<=L.t+L.h){
+  const place=()=>{const L=lay(d.el);d.el.style.transform=`translate(${d.x0+d.px-d.sx-L.l}px,${o.x?0:d.y0+d.py-d.sy-L.t}px)`};
+  const hit=()=>{for(const s of items()){if(s===d.el)continue;const L=lay(s);if(d.px>=L.l&&d.px<=L.l+L.w&&(o.x||d.py>=L.t&&d.py<=L.t+L.h)){
       const all=items(),before=new Map(all.map(x=>[x,x.getBoundingClientRect()]));
       const a=all.indexOf(d.el),b=all.indexOf(s);if(b>a)all.slice(a+1,b+1).forEach(x=>d.el.before(x));else all.slice(b,a).reverse().forEach(x=>d.el.after(x)); // 끄는 칸은 그대로 두고 사이 칸들을 반대편으로 (끄는 칸을 떼면 포인터를 놓쳐서)
       all.forEach(x=>{if(x===d.el)return;const a=before.get(x),b=x.getBoundingClientRect(),dx=a.left-b.left,dy=a.top-b.top;if(!dx&&!dy)return;
@@ -10157,7 +10220,9 @@ function dragSort(box,sel,done,o){ // o(12.14 · 보스 편집): scroll = 스크
       d.moved=true;break}}place()};
   const auto=()=>{const sc=o.scroll||box;const tick=()=>{if(!d||!d.on)return;const b=sc.getBoundingClientRect(),E=40;let v=0;
       if(sc.scrollHeight>sc.clientHeight+1){if(d.py<b.top+E)v=-Math.ceil((b.top+E-d.py)/5);else if(d.py>b.bottom-E)v=Math.ceil((d.py-(b.bottom-E))/5)}
-      if(v){sc.scrollTop+=Math.max(-16,Math.min(16,v));hit()}d.raf=requestAnimationFrame(tick)};d.raf=requestAnimationFrame(tick)};
+      if(v){sc.scrollTop+=Math.max(-16,Math.min(16,v));hit()}
+      if(o.x&&sc.scrollWidth>sc.clientWidth+1){const w=d.px<b.left+E?-Math.ceil((b.left+E-d.px)/5):d.px>b.right-E?Math.ceil((d.px-(b.right-E))/5):0;if(w){sc.scrollLeft+=Math.max(-12,Math.min(12,w));hit()}}
+      d.raf=requestAnimationFrame(tick)};d.raf=requestAnimationFrame(tick)};
   const go=()=>{d.on=true;clearTimeout(d.tm);const r=d.el.getBoundingClientRect();d.x0=r.left;d.y0=r.top;
     if(getComputedStyle(box).position==='static'){box.style.position='relative';d.pos=1}
     box.classList.add('ds-on');d.el.classList.remove('ds-hold');d.el.classList.add('ds-drag');try{d.el.setPointerCapture(d.pid)}catch(_){}try{navigator.vibrate&&navigator.vibrate(12)}catch(_){}place();auto()};
@@ -16624,7 +16689,7 @@ function renderLayer0(){
 
 /* ---------- root render ---------- */
 const SCR={};
-function saveScroll(){document.querySelectorAll('#view [data-scroll]').forEach(el=>{SCR[el.dataset.scroll]=el.scrollTop})}
+function saveScroll(){document.querySelectorAll('#view [data-scroll]').forEach(el=>{SCR[el.dataset.scroll]=el.scrollTop});const r=document.querySelector('#view .cst-r');if(r)SCR.cst=CST_TO&&Date.now()-CST_TO.at<600?CST_TO.x:r.scrollLeft}
 function restoreScroll(){document.querySelectorAll('#view [data-scroll]').forEach(el=>{const y=SCR[el.dataset.scroll];if(y)el.scrollTop=y})}
 /* 스크롤 영역 안 팝업: 물욕 팝업은 아래가 모자라면 위로, 캐릭터 드롭다운은 패널 밖으로 띄움 */
 const scrolls=el=>el&&getComputedStyle(el).overflowY==='auto';
@@ -16698,7 +16763,7 @@ function render(){
   else if(st.tab==='settings'){v.innerHTML=settingsView();bindSettings()}
   else if(st.tab==='stats'){v.innerHTML=statsView();bindStats()}
   else{v.innerHTML=statusView();bindStatus()}
-  restoreScroll();fitPopups();refocusTab();keepTap('#view');}catch(err){crashView(v,err);return}
+  restoreScroll();cstFix();fitPopups();refocusTab();keepTap('#view');}catch(err){crashView(v,err);return}
   if(ui.fsheet&&st.tab==='stats'){const ap=document.querySelector('#view .sx-arow.picked'),sh=document.querySelector('#view .fs-open .col-l>.panel');
     if(ap&&sh){const r=ap.getBoundingClientRect(),t=sh.getBoundingClientRect().top-8;if(r.bottom>t)window.scrollBy(0,Math.max(0,Math.min(r.bottom-t,r.top-60)))}} // 고른 줄이 시트에 가리지 않게
   if(ui.fsheet){const pk=document.querySelector('#view .strow.picked');if(pk){const r=pk.getBoundingClientRect();if(Math.abs(r.top-70)>4)window.scrollBy(0,r.top-70)}} // 고른 줄이 시트 위에 보이게
@@ -16720,7 +16785,7 @@ const TIPS=[
  {k:'loot',ok:()=>tipSt()&&tipClears()>=2&&!st.chars.some(c=>Object.keys(c.loot||{}).length),el:()=>tipFirst('#view [data-loot]'),h:'물욕템이 나오면 보석',p:()=>'보석을 눌러 아이템과 판매가를 적으면 번 돈과 수익 관리에 같이 들어가요.'},
  {k:'gear',ok:()=>tipSt()&&tipClears()>=4,el:()=>tipFirst('#view [data-cfg]'),h:'그 주만 다르게 잡았으면 여기',p:()=>'난이도·인원·같이 간 사람을 그 주만 바꾸거나, 보스를 목록에서 빼요.'},
  {k:'dm',ok:()=>tipSt()&&tipClears()>=3&&!VIEW_OFF&&(c=>c&&!live(c).some(s=>tOf(s)!=='W'))(cur()),el:()=>tipFirst('#view .dots [data-filter="M"]'),h:'일간·월간 보스도 넣어요',p:()=>'<span class="k">일간</span>·<span class="k">월간</span>을 누르면 넣는 곳이 나와요. 검은 마법사 같은 월간 보스는 달마다 한 번 체크해요.'},
- {k:'alt',ok:()=>tipSt()&&vis().length===1&&tipClears()>=3,el:()=>tipFirst('#view .clist [data-add]'),h:'부캐도 같이 적어요',p:()=>'부캐를 넣고 <span class="k">프리셋 불러오기</span>에서 본캐 목록을 고르면, 그대로 가져와 다른 것만 바꿔요.'},
+ {k:'alt',ok:()=>tipSt()&&vis().length===1&&tipClears()>=3,el:()=>tipFirst('#view .clist [data-add],#view .cst [data-add]'),h:'부캐도 같이 적어요',p:()=>'부캐를 넣고 <span class="k">프리셋 불러오기</span>에서 본캐 목록을 고르면, 그대로 가져와 다른 것만 바꿔요.'},
  {k:'chip',ok:()=>st.tab==='status'&&vis().length>=2&&tipClears()>=1,el:()=>tipFirst('#banner .b-right .pill'),h:'맨 위 칩은 모든 캐릭터 합계',p:()=>'캐릭터마다 번 돈은 수익 관리에서 캐릭터를 눌러 봐요.'},
  {k:'stats',ok:()=>st.tab==='stats',el:()=>document.querySelector('#view .sx-db'),h:'주·달마다 쌓인 수익',p:()=>'적어 둔 클리어·물욕이 여기 모여요. 위에서 기간을 바꿔 볼 수 있어요.'},
  {k:'login',ok:()=>st.tab==='status'&&!!(cloud&&cloud.cfg&&cloud.cfg.auth&&!cloud.user)&&tipClears()>=3,el:()=>document.getElementById('acct-login'),h:'기록이 이 기기에만 있어요',p:()=>'구글 로그인하면 계정에 저장돼서 폰·PC에서 같이 쓰고, 기기를 바꿔도 안 날아가요.'},
@@ -16796,7 +16861,7 @@ function refocusTab(){const q=TABQ;if(!q||Date.now()-q.at>800)return;const a=doc
 document.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('.scrim'))return; /* 12.14 확인 창 안에서 누른 건 뒤 화면 창(톱니 창 등)을 닫지 않음 — 취소하면 고르던 창으로 */let ch=false;if(ui.ntc)ntcShow(false);if(ui.acct){ui.acct=false;paintAcct()}if(ui.cfg){ui.cfg=null;ch=true}if(ui.vo){ui.vo=false;ch=true}if(ui.cal){ui.cal=null;ch=true}if(ui.bdd){ui.bdd=null;ch=true}if(ui.arm){ui.arm=null;ch=true}if(ui.menu){ui.menu=false;ch=true}if(ui.pop){ui.pop=null;ch=true}if(ui.dd){ui.dd=false;ch=true}if(ui.rm){ui.rm=null;ch=true}if(ui.rv){ui.rv=null;ch=true}if(ch)render()});
 document.addEventListener('click',e=>{const h=e.target.closest&&e.target.closest('[data-fold]');if(!h)return;{const x=e.target.closest('a,button,input,select');if(x&&x!==h&&h.contains(x))return} /* 칸 머리 안 링크·단추(넥슨 이벤트 등)는 접지 않음 */const k=h.dataset.fold;st.fold=st.fold||{};if(st.fold[k])delete st.fold[k];else st.fold[k]=1;save();render()});
 document.addEventListener('keydown',e=>{const h=(e.key==='Enter'||e.key===' ')&&e.target.closest&&e.target.closest('[data-fold]');if(h){e.preventDefault();h.click()}});
-document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(ui.ntc){ntcShow(false);const b=document.getElementById('ntc-b');if(b)b.focus();return}if(ui.acct){ui.acct=false;paintAcct();return}if(ui.fsheet&&!ui.modal&&!ui.bdd&&!ui.dd){ui.fsheet=false;render();return}if(ui.modal){if(ui.modal.kind==='cloud')return;if(ui.modal.kind==='news')newsSeen();if(ui.cchs||ui.mnw||ui.mnj){ui.cchs=null;ui.mnw=ui.mnj=false;renderLayer();return}if(layerDirty()){toast('입력 중이라 닫지 않았어요 · × 버튼으로 닫아 주세요');return}ui.modal=(ui.modal.kind==='cedit'||ui.modal.kind==='login')&&ui.modal.back||null;renderLayer();return}if(ui.bdd&&ui.cfg){ui.bdd=null;render();return}if(ui.edPick&&st.tab==='status'){const P=ui.edPick;ui.edPick=null;render();const b=document.querySelector(P.mode==='add'?`#view [data-edadd="${P.t}"]`:`#view [data-edset="${P.row}"]`);if(b)b.focus();return}if(ui.menu||ui.pop||ui.cfg||ui.dd||ui.bdd||ui.cal||ui.vo||ui.rm||ui.rv){ui.rm=null;ui.rv=null;ui.cfg=null;ui.vo=false;ui.menu=false;ui.pop=null;ui.dd=false;ui.bdd=null;ui.cal=null;render();return}if(ui.ppop){ui.ppop=null;render();return}if(ui.bsEdit&&st.tab==='status'&&!document.querySelector('.pop,.modal')){ui.bsEdit=false;ui.edPick=null;render();edTop();toast('편집을 끝냈어요')}});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(ui.ntc){ntcShow(false);const b=document.getElementById('ntc-b');if(b)b.focus();return}if(ui.acct){ui.acct=false;paintAcct();return}if(ui.fsheet&&!ui.modal&&!ui.bdd&&!ui.dd){ui.fsheet=false;render();return}if(ui.modal){if(ui.modal.kind==='cloud')return;if(ui.modal.kind==='news')newsSeen();if(ui.cchs||ui.mnw||ui.mnj){ui.cchs=null;ui.mnw=ui.mnj=false;renderLayer();return}if(layerDirty()){toast('입력 중이라 닫지 않았어요 · × 버튼으로 닫아 주세요');return}ui.modal=(ui.modal.kind==='cedit'||ui.modal.kind==='login')&&ui.modal.back||null;renderLayer();return}if(ui.bdd&&ui.cfg){ui.bdd=null;render();return}if(ui.edPick&&st.tab==='status'){const P=ui.edPick;ui.edPick=null;render();const b=document.querySelector(P.mode==='add'?`#view [data-edadd="${P.t}"]`:`#view [data-edset="${P.row}"]`);if(b)b.focus();return}if(ui.menu||ui.pop||ui.cfg||ui.dd||ui.bdd||ui.cal||ui.vo||ui.rm||ui.rv){ui.rm=null;ui.rv=null;ui.cfg=null;ui.vo=false;ui.menu=false;ui.pop=null;ui.dd=false;ui.bdd=null;ui.cal=null;render();return}if(ui.ppop){ui.ppop=null;render();return}if(st.tab==='settings'){if(!e.defaultPrevented)set(()=>{st.tab='status'});return} /* 보스 설정 창은 안에 열린 목록·달력·확인 창을 다 닫은 뒤에 */ if(ui.bsEdit&&st.tab==='status'&&!document.querySelector('.pop,.modal')){ui.bsEdit=false;ui.edPick=null;render();edTop();toast('편집을 끝냈어요')}});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paintThemeBtn);
 // 가격표 적용 날짜가 종류별로 바뀌어서, 이미 저장된 클리어 금액을 한 번 다시 계산
 if(!st.pfix){st.chars.forEach(c=>Object.keys(c.clears||{}).forEach(id=>{if(!BY[id])return;const sl=c.slots.find(x=>x.boss===id)||{party:1,boss:id,diff:Object.keys(BY[id].diffs)[0]};
@@ -16805,7 +16870,7 @@ window.SX_READY=true;try{if(sxMigrateMates(st))save(true)}catch(e){console.error
 render();paintTimers();
 /* 폰 「뒤로 가기」 = 맨 위에 열린 창만 닫기 (12.22): 창이 열려 있는 동안 방문 기록에 한 칸 넣어 두고, 뒤로 가기가 오면 Esc와 같은 길로 닫음 */
 let BK=0,BKT=0;
-const bkOpen=()=>!!(ui.modal||ui.pop||ui.cfg||ui.edPick||ui.ppop||ui.fsheet||ui.cal||ui.vo||ui.dd||ui.bdd||ui.menu||ui.acct||ui.ntc||(typeof RC!=='undefined'&&RC&&RC.app));
+const bkOpen=()=>!!(ui.modal||ui.pop||ui.cfg||ui.edPick||ui.ppop||ui.fsheet||ui.cal||ui.vo||ui.dd||ui.bdd||ui.menu||ui.acct||ui.ntc||st.tab==='settings'||(typeof RC!=='undefined'&&RC&&RC.app)); // 'settings' = 보스 설정 창(.bsov)
 function bkSync(){const o=bkOpen();if(o&&!BK){BK=1;history.scrollRestoration='manual';history.pushState({mpw:1},'')}else if(!o&&BK){BK=0;if(history.state&&history.state.mpw)history.back()}}
 const bkLater=()=>{clearTimeout(BKT);BKT=setTimeout(()=>{bkSync();BKT=setTimeout(bkSync,450)},0)}; // 450ms 뒤 한 번 더: 아래 시트는 끌어 내린 뒤 조금 있다 닫힘
 ['click','keydown','pointerup'].forEach(t=>document.addEventListener(t,bkLater,true));
